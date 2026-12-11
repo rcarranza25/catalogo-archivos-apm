@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, EventEmitter, forwardRef, inject, Input, Output } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, EventEmitter, forwardRef, inject, Input, Output } from '@angular/core';
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
 
 export interface RadioOption {
@@ -65,7 +65,7 @@ export interface RadioOption {
       @for (option of options; track option.value) {
         <label class="inline-flex h-10 items-center gap-siaf-xs text-sm text-text">
           <input
-            class="size-4 accent-brand-primary"
+            class="size-5 accent-[var(--sys-color-icon-states-active)]"
             type="radio"
             [name]="name"
             [value]="option.value"
@@ -84,6 +84,7 @@ export interface RadioOption {
 })
 export class RadioComponent implements ControlValueAccessor {
   private readonly cdr = inject(ChangeDetectorRef);
+  private readonly host = inject(ElementRef<HTMLElement>);
 
   @Input() label = '';
   @Input() name = 'radio-group';
@@ -101,6 +102,11 @@ export class RadioComponent implements ControlValueAccessor {
 
   writeValue(value: string | null): void {
     this.value = value ?? '';
+    // Un radio nativo modifica `checked` antes de emitir `change`. Cuando el
+    // padre rechaza esa selección y conserva el mismo valor anterior, Angular
+    // no vuelve a escribir el @Input porque no detecta diferencia. Sincronizar
+    // el DOM aquí mantiene la selección visual y el valor controlado alineados.
+    this.sincronizarSeleccionNativa();
     this.cdr.markForCheck();
   }
 
@@ -129,5 +135,12 @@ export class RadioComponent implements ControlValueAccessor {
 
   markTouched(): void {
     this.onTouched();
+  }
+
+  private sincronizarSeleccionNativa(): void {
+    const radios = this.host.nativeElement.querySelectorAll('input[type="radio"]') as NodeListOf<HTMLInputElement>;
+    radios.forEach((input: HTMLInputElement) => {
+      input.checked = input.value === this.value;
+    });
   }
 }

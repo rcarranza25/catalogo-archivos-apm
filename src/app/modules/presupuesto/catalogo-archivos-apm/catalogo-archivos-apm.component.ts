@@ -18,6 +18,7 @@ import { RecordsSearchToolbarComponent } from "../../../shared/components/record
 import { SelectionSideNavComponent } from "../../../shared/components/selection-side-nav/selection-side-nav.component";
 import { AlertComponent } from "../../../shared/ui/alert/alert.component";
 import { ButtonComponent } from "../../../shared/ui/button/button.component";
+import { CheckboxComponent } from "../../../shared/ui/checkbox/checkbox.component";
 import { ColumnVisibilityPanelComponent, ColumnVisibilityPanelSection } from "../../../shared/ui/column-visibility-panel/column-visibility-panel.component";
 import { IconComponent } from "../../../shared/ui/icon/icon.component";
 import { IconDropdownMenuComponent } from "../../../shared/ui/icon-dropdown-menu/icon-dropdown-menu.component";
@@ -37,6 +38,30 @@ import { ApmMultiSelectComponent } from "./components/apm-multi-select/apm-multi
 import { CatalogoArchivosApmStateService } from './catalogo-archivos-apm-state.service';
 import { CatalogoArchivosApmSnackbarService } from './catalogo-archivos-apm-snackbar.service';
 import type { DocumentsRecordsColumn } from '../../../shared/types/documents-records.types';
+import {
+  CATALOGOS_RELACIONALES,
+  CLASIFICADORES,
+  COLUMNAS_PLANTILLA,
+  DERIVADOS,
+  DESTINOS_ATRIBUTO,
+  NIVELES_AGREGACION,
+  NIVELES_POR_CLASIFICADOR,
+  OPERADORES_REGLA,
+  TIPOS_CONTROL,
+  TIPOS_DATO,
+  TIPOS_ESTRUCTURA,
+} from './data/apm-catalogs';
+import { BANCO_FIRMANTES } from './data/apm-models';
+import { crearBorradorInicial, materializarDatosBase } from './data/apm-data.factory';
+import type {
+  Archivo,
+  Atributo,
+  Estado,
+  Firmante,
+  ReferenciaCruzada,
+  Regla,
+  SeccionDetalleArchivo,
+} from './data/apm-data.types';
 
 /** Desactiva solo el tooltip de contenido del valor de un select del Catálogo APM. */
 @Directive({ selector: "siaf-input[apmDisableContentTooltip]", standalone: true })
@@ -54,294 +79,6 @@ class ApmDisableContentTooltipDirective implements AfterViewInit, OnDestroy {
   }
 }
 
-type Estado = "Activo" | "Inactivo";
-type Regla = {
-  id: number;
-  operador: string;
-  codigo?: number;
-  archivoPadre?: string;
-  nivelAgregacion?: string;
-  atributosComunes?: string[];
-  montosARevisar?: string[];
-  /** Campos de la maqueta previa: se mantienen para no perder registros existentes. */
-  origen?: string;
-  nivel?: string;
-  valor?: string;
-};
-type Atributo = {
-  id: number; codigo: number; orden: string; columnas: string[]; nombre: string;
-  destino: string; tipoDato: string; clasificador: string; nivelMinimo: string;
-  nivelMaximo: string; obligatorio: boolean; multianual: boolean;
-  autogenerado: boolean; derivadoPor: string;
-};
-type Firmante = {
-  id: number;
-  codigo: number;
-  firmante: string;
-  orden: string;
-  documentoFirmado: boolean;
-};
-type ReferenciaCruzada = {
-  id: number;
-  codigo: number;
-  catalogoRelacional: string;
-  atributosComunes: string[];
-};
-type SeccionDetalleArchivo = 'atributos' | 'reglas' | 'referencias' | 'firmantes';
-export type Archivo = {
-  id: number;
-  anio: string;
-  codigo: string;
-  nombre: string;
-  tipo: string;
-  plantilla: string;
-  estado: Estado;
-  desde: string;
-  hasta: string;
-  atributos: (string | Atributo)[];
-  reglas: Regla[];
-  /** Los textos históricos se conservan y se normalizan solo para la grilla. */
-  referencias: (string | ReferenciaCruzada)[];
-  /** Los textos históricos se normalizan al leer para conservar los datos existentes. */
-  firmantes: (string | Firmante)[];
-  /** Datos de cabecera que se conservan al tomar un archivo como origen. */
-  tipoAsignacion?: string;
-  prefijo?: string;
-  /** Documento reporte opcional asociado a la configuración. */
-  reporte?: string;
-  /** Orden de foliación aplicable únicamente a archivos de tipo Anexo. */
-  orden?: string;
-};
-
-const ANEXO_12: Archivo = {
-  id: 12,
-  anio: "2026",
-  codigo: "12",
-  nombre: "Asignación presupuestaria por pliego y fuente de financiamiento",
-  tipo: "2 - Anexo",
-  plantilla: "Plantilla_Anexo_12.xlsx",
-  estado: "Activo",
-  desde: "14/07/2025",
-  hasta: "-",
-  atributos: ["Año presupuestal", "Pliego", "Fuente de financiamiento"],
-  reglas: [
-    {
-      id: 1,
-      origen: "APM Gastos",
-      nivel: "Pliego",
-      operador: "Mayor o igual (≥)",
-      valor: "0",
-    },
-  ],
-  referencias: ["Clasificador de gasto", "Fuente de financiamiento"],
-  firmantes: ["Responsable de presupuesto", "Jefe de la OPP"],
-  tipoAsignacion: "Techo",
-  prefijo: "ANX12",
-};
-const crearOrigen = (
-  id: number,
-  anio: string,
-  codigo: string,
-  nombre: string,
-  tipo: string,
-  desde: string,
-  prefijo: string,
-): Archivo => ({
-  id,
-  anio,
-  codigo,
-  nombre,
-  tipo,
-  plantilla: `Plantilla_${codigo}.xlsx`,
-  estado: "Activo",
-  desde,
-  hasta: "-",
-  atributos: ["Año presupuestal", "Pliego", "Unidad ejecutora"],
-  reglas: [{ id: 1, origen: "APM Gastos", nivel: "Pliego", operador: "Mayor o igual (≥)", valor: "0" }],
-  referencias: ["Clasificador de gasto"],
-  firmantes: ["Responsable de presupuesto"],
-  tipoAsignacion: tipo === "3 - Pie de Página" ? "" : "Techo",
-  prefijo,
-});
-const BASE: Archivo[] = [
-  {
-    id: 11,
-    anio: "2026",
-    codigo: "11",
-    nombre:
-      "Asignación presupuestaria por unidad ejecutora y subgenérica de gasto",
-    tipo: "2 - Anexo",
-    plantilla: "Plantilla_Anexo_11.xlsx",
-    estado: "Activo",
-    desde: "07/07/2025",
-    hasta: "-",
-    atributos: [
-      { id: 1, codigo: 1, orden: '1', columnas: ['ANO_1'], nombre: 'ANO_1', destino: '2 - Detalle JSON', tipoDato: 'Numérico', clasificador: '', nivelMinimo: '', nivelMaximo: '', obligatorio: true, multianual: false, autogenerado: false, derivadoPor: '' },
-      { id: 2, codigo: 2, orden: '2', columnas: ['PLIEGO'], nombre: 'PLIEGO', destino: '2 - Detalle JSON', tipoDato: 'Texto', clasificador: '1 - Institucional', nivelMinimo: '', nivelMaximo: '', obligatorio: true, multianual: false, autogenerado: false, derivadoPor: '' },
-      { id: 3, codigo: 3, orden: '3', columnas: ['UNIDAD_EJECUTORA'], nombre: 'UNIDAD_EJECUTORA', destino: '2 - Detalle JSON', tipoDato: 'Texto', clasificador: '1 - Institucional', nivelMinimo: '', nivelMaximo: '', obligatorio: true, multianual: false, autogenerado: false, derivadoPor: '' },
-      { id: 4, codigo: 4, orden: '4', columnas: ['FUENTE'], nombre: 'FUENTE', destino: '2 - Detalle JSON', tipoDato: 'Texto', clasificador: '5 - Fuente de financiamiento', nivelMinimo: '1 - Fuente', nivelMaximo: '1 - Fuente', obligatorio: true, multianual: false, autogenerado: false, derivadoPor: '' },
-      { id: 5, codigo: 5, orden: '5', columnas: ['OBJETO_GASTO'], nombre: 'SUBGENERICA', destino: '2 - Detalle JSON', tipoDato: 'Texto', clasificador: '4 - Objeto del gasto', nivelMinimo: '2 - Subgenérica', nivelMaximo: '2 - Subgenérica', obligatorio: true, multianual: false, autogenerado: false, derivadoPor: '' },
-      { id: 6, codigo: 6, orden: '6', columnas: ['ANO_1', 'ANO_2', 'ANO_3'], nombre: 'ASIGNACION', destino: '2 - Detalle JSON', tipoDato: 'Monto', clasificador: '', nivelMinimo: '', nivelMaximo: '', obligatorio: true, multianual: true, autogenerado: false, derivadoPor: '' },
-    ],
-    reglas: [
-      { id: 1, codigo: 1, archivoPadre: '12', nivelAgregacion: 'Pliego', operador: '3 - Igual (=)', atributosComunes: ['PLIEGO'], montosARevisar: ['ASIGNACION'] },
-      { id: 2, codigo: 2, archivoPadre: '12', nivelAgregacion: 'Unidad Ejecutora', operador: '4 - Mayor o igual (>=)', atributosComunes: ['PLIEGO', 'UNIDAD_EJECUTORA'], montosARevisar: ['ASIGNACION'] },
-    ],
-    referencias: [
-      { id: 1, codigo: 1, catalogoRelacional: '14 - Ingresos por Fuente', atributosComunes: ['PLIEGO'] },
-      { id: 2, codigo: 2, catalogoRelacional: '15 - Objeto del Gasto por Fuente', atributosComunes: ['UNIDAD_EJECUTORA'] },
-    ],
-    firmantes: [
-      { id: 1, codigo: 1, firmante: 'Patricia Mendoza Ruiz', orden: '1', documentoFirmado: false },
-      { id: 2, codigo: 2, firmante: 'Jorge Salazar Torres', orden: '2', documentoFirmado: false },
-      { id: 3, codigo: 3, firmante: 'Carmen Valdivia López', orden: '3', documentoFirmado: false },
-      { id: 4, codigo: 4, firmante: 'Ricardo Fernández Castro', orden: '4', documentoFirmado: false },
-    ],
-    tipoAsignacion: "Techo",
-    prefijo: "ANX11",
-    orden: "2",
-  },
-  ANEXO_12,
-  {
-    id: 13,
-    anio: "2026",
-    codigo: "13",
-    nombre:
-      "Asignación presupuestaria por unidad ejecutora y específica de gasto",
-    tipo: "2 - Anexo",
-    plantilla: "Plantilla_Anexo_13.xlsx",
-    estado: "Activo",
-    desde: "21/07/2025",
-    hasta: "-",
-    atributos: ["Año presupuestal", "Unidad ejecutora", "Específica de gasto"],
-    reglas: [
-      {
-        id: 1,
-        origen: "APM Gastos",
-        nivel: "Unidad ejecutora",
-        operador: "Mayor o igual (≥)",
-        valor: "0",
-      },
-    ],
-    referencias: ["Clasificador de gasto"],
-    firmantes: ["Responsable de presupuesto", "Jefe de la OPP"],
-    tipoAsignacion: "Piso",
-    prefijo: "ANX13",
-  },
-  crearOrigen(14, "2026", "14", "Asignación presupuestaria multianual de gastos", "1 - APM de Gastos", "04/07/2025", "GAST"),
-  crearOrigen(15, "2026", "15", "Pie de página de la APM", "3 - Pie de Página", "04/07/2025", "PIEP"),
-  crearOrigen(201, "2025", "1", "Asignación presupuestaria multianual de gastos", "1 - APM de Gastos", "05/07/2024", "GAST"),
-  crearOrigen(202, "2025", "2", "Asignación por pliego y fuente de financiamiento", "2 - Anexo", "05/07/2024", "ANX2"),
-  crearOrigen(203, "2025", "3", "Asignación por unidad ejecutora y genérica de gasto", "2 - Anexo", "12/07/2024", "ANX3"),
-  crearOrigen(204, "2025", "4", "Pie de página de la APM", "3 - Pie de Página", "12/07/2024", "PIEP"),
-  {
-    id: 101,
-    anio: "2027",
-    codigo: "1",
-    nombre:
-      "Asignación presupuestaria por unidad ejecutora y subgenérica de gasto",
-    tipo: "2 - Anexo",
-    plantilla: "Plantilla_Anexo_1.xlsx",
-    estado: "Activo",
-    desde: "05/07/2026",
-    hasta: "",
-    atributos: [
-      { id: 1, codigo: 1, orden: "1", columnas: [], nombre: "PLIEGO", destino: "1 - Cabecera", tipoDato: "Texto", clasificador: "1 - Institucional", nivelMinimo: "", nivelMaximo: "", obligatorio: true, multianual: false, autogenerado: true, derivadoPor: "CATALOGO PADRE" },
-      { id: 2, codigo: 2, orden: "2", columnas: ["UNIDAD_EJECUTORA"], nombre: "UNIDAD_EJECUTORA", destino: "2 - Detalle JSON", tipoDato: "Texto", clasificador: "1 - Institucional", nivelMinimo: "", nivelMaximo: "", obligatorio: true, multianual: false, autogenerado: false, derivadoPor: "" },
-      { id: 3, codigo: 3, orden: "3", columnas: ["FUENTE"], nombre: "FUENTE", destino: "2 - Detalle JSON", tipoDato: "Texto", clasificador: "5 - Fuente de financiamiento", nivelMinimo: "1 - Fuente", nivelMaximo: "2 - Subfuente", obligatorio: true, multianual: false, autogenerado: false, derivadoPor: "" },
-      { id: 4, codigo: 4, orden: "4", columnas: ["CATEGORIA_GASTO"], nombre: "CATEGORIA_GASTO", destino: "2 - Detalle JSON", tipoDato: "Texto", clasificador: "6 - Categoría del gasto", nivelMinimo: "1 - Categoría", nivelMaximo: "1 - Categoría", obligatorio: true, multianual: false, autogenerado: false, derivadoPor: "" },
-      { id: 5, codigo: 5, orden: "5", columnas: ["OBJETO_GASTO"], nombre: "OBJETO_GASTO", destino: "2 - Detalle JSON", tipoDato: "Texto", clasificador: "4 - Objeto del gasto", nivelMinimo: "2 - Subgenérica", nivelMaximo: "2 - Subgenérica", obligatorio: true, multianual: false, autogenerado: false, derivadoPor: "" },
-      { id: 6, codigo: 6, orden: "6", columnas: [], nombre: "GENERICA", destino: "2 - Detalle JSON", tipoDato: "Texto", clasificador: "4 - Objeto del gasto", nivelMinimo: "1 - Genérica", nivelMaximo: "1 - Genérica", obligatorio: true, multianual: false, autogenerado: true, derivadoPor: "CORTE NIVEL" },
-      { id: 7, codigo: 7, orden: "7", columnas: [], nombre: "SUBGENERICA", destino: "2 - Detalle JSON", tipoDato: "Texto", clasificador: "4 - Objeto del gasto", nivelMinimo: "2 - Subgenérica", nivelMaximo: "2 - Subgenérica", obligatorio: true, multianual: false, autogenerado: true, derivadoPor: "CORTE NIVEL" },
-      { id: 8, codigo: 8, orden: "8", columnas: ["ANO_1", "ANO_2", "ANO_3"], nombre: "ASIGNACION", destino: "2 - Detalle JSON", tipoDato: "Monto", clasificador: "", nivelMinimo: "", nivelMaximo: "", obligatorio: true, multianual: true, autogenerado: false, derivadoPor: "" },
-    ],
-    reglas: [],
-    referencias: [],
-    firmantes: ["Responsable de presupuesto"],
-    tipoAsignacion: "Techo",
-    orden: "1",
-    prefijo: "ANX1",
-  },
-  {
-    id: 103,
-    anio: "2027",
-    codigo: "2",
-    nombre: "APM Gastos",
-    tipo: "1 - APM de Gastos",
-    plantilla: "APM de Gastos.xlsx",
-    estado: "Activo",
-    desde: "10/08/2026",
-    hasta: "",
-    atributos: [
-      { id: 1, codigo: 1, orden: "1", columnas: ["PLIEGO"], nombre: "PLIEGO", destino: "1 - Cabecera", tipoDato: "Texto", clasificador: "1 - Institucional", nivelMinimo: "", nivelMaximo: "", obligatorio: true, multianual: false, autogenerado: false, derivadoPor: "" },
-      { id: 2, codigo: 2, orden: "2", columnas: ["FUENTE"], nombre: "FUENTE", destino: "2 - Detalle JSON", tipoDato: "Texto", clasificador: "5 - Fuente de financiamiento", nivelMinimo: "1 - Fuente", nivelMaximo: "2 - Subfuente", obligatorio: true, multianual: false, autogenerado: false, derivadoPor: "" },
-      { id: 3, codigo: 3, orden: "3", columnas: ["CATEGORIA_GASTO"], nombre: "CATEGORIA_GASTO", destino: "2 - Detalle JSON", tipoDato: "Texto", clasificador: "6 - Categoría del gasto", nivelMinimo: "1 - Categoría", nivelMaximo: "1 - Categoría", obligatorio: true, multianual: false, autogenerado: false, derivadoPor: "" },
-      { id: 4, codigo: 4, orden: "4", columnas: ["ANO_1", "ANO_2", "ANO_3"], nombre: "ASIGNACION", destino: "2 - Detalle JSON", tipoDato: "Monto", clasificador: "", nivelMinimo: "", nivelMaximo: "", obligatorio: true, multianual: true, autogenerado: false, derivadoPor: "" },
-    ],
-    reglas: [
-      {
-        id: 1,
-        codigo: 1,
-        archivoPadre: "101",
-        nivelAgregacion: "Pliego",
-        operador: "3 - Igual (=)",
-        atributosComunes: ["PLIEGO"],
-        montosARevisar: ["ASIGNACION"],
-      },
-      {
-        id: 2,
-        codigo: 2,
-        archivoPadre: "101",
-        nivelAgregacion: "Unidad Ejecutora",
-        operador: "4 - Mayor o igual (>=)",
-        atributosComunes: ["FUENTE", "CATEGORIA_GASTO"],
-        montosARevisar: ["ASIGNACION"],
-      },
-    ],
-    referencias: [
-      { id: 1, codigo: 1, catalogoRelacional: "14 - Ingresos por Fuente", atributosComunes: ["FUENTE"] },
-      { id: 2, codigo: 2, catalogoRelacional: "15 - Objeto del Gasto por Fuente", atributosComunes: ["CATEGORIA_GASTO"] },
-    ],
-    firmantes: [
-      { id: 1, codigo: 1, firmante: "Loli Jhover Chavez", orden: "1", documentoFirmado: true },
-      { id: 2, codigo: 2, firmante: "Cinthya Bravo", orden: "2", documentoFirmado: false },
-      { id: 3, codigo: 3, firmante: "Diego Cárdenas Ochoa", orden: "3", documentoFirmado: true },
-      { id: 4, codigo: 4, firmante: "Laura Dávila Cotrina", orden: "4", documentoFirmado: false },
-    ],
-    tipoAsignacion: "Techo",
-    prefijo: "APMG",
-  },
-  {
-    id: 104,
-    anio: "2027",
-    codigo: "3",
-    nombre: "Pie de página",
-    tipo: "3 - Pie de Página",
-    plantilla: "Pie de Página.xlsx",
-    estado: "Activo",
-    desde: "21/09/2026",
-    hasta: "",
-    atributos: [],
-    reglas: [],
-    referencias: [],
-    // El escenario inicial 2027 no precarga firmantes: se agregan desde la grilla.
-    firmantes: [],
-  },
-];
-
-const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
-  const esRegistroInicial2027 = [101, 103, 104].includes(archivo.id);
-  const contieneSoloMock =
-    archivo.firmantes.length > 0 &&
-    archivo.firmantes.every(
-      (firmante) => typeof firmante === 'string' && firmante === 'Responsable de presupuesto',
-    );
-
-  return esRegistroInicial2027 && contieneSoloMock
-    ? { ...archivo, firmantes: [] }
-    : archivo;
-};
-
 @Component({
   selector: "siaf-catalogo-archivos-apm",
   standalone: true,
@@ -350,6 +87,7 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
     ApmMultiSelectComponent,
     BreadcrumbComponent,
     ButtonComponent,
+    CheckboxComponent,
     ColumnVisibilityPanelComponent,
     IconComponent,
     IconDropdownMenuComponent,
@@ -484,6 +222,26 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
       display: none;
     }
 
+    /* Variante local de tercer nivel: conserva el overlay institucional, pero
+       ancla el selector al extremo superior derecho y deja visible la franja
+       izquierda de la pantalla de trabajo. */
+    :host ::ng-deep siaf-selection-side-nav.apm-copy-origin-search .siaf-sidepanel-overlay {
+      align-items: flex-start;
+      justify-content: flex-end;
+      padding: 0.5rem 0 1.5rem 6rem;
+    }
+
+    :host ::ng-deep siaf-selection-side-nav.apm-copy-origin-search aside {
+      width: 100%;
+      height: calc(100dvh - 2rem);
+      max-height: calc(100dvh - 2rem);
+    }
+
+    :host ::ng-deep siaf-selection-side-nav.apm-copy-origin-search aside > div {
+      padding-inline: 2rem;
+      overscroll-behavior: contain;
+    }
+
     .apm-firmantes-table-scroll {
       width: 100%;
       min-width: 0;
@@ -551,89 +309,6 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
       align-items: center;
     }
 
-    /* Estados de las tarjetas de elección: un único modo gobierna radio, fill y stroke. */
-    :host [role="radio"][aria-checked="false"] {
-      background-color: var(--sys-color-bg-states-light-enabled);
-      border-color: var(--sys-color-border-states-enabled);
-    }
-
-    :host [role="radio"][aria-checked="true"] {
-      background-color: var(--sys-color-bg-states-light-selected);
-      border-color: var(--sys-color-border-states-active);
-    }
-
-    /* Los indicadores se derivan de aria-checked, igual que fill y stroke. */
-    :host [role="radiogroup"] > [role="radio"] .font-medium {
-      font-size: 0;
-      line-height: 1;
-    }
-
-    :host [role="radiogroup"] > [role="radio"] .font-medium::before {
-      display: inline-block;
-      margin-right: var(--sys-gap-base-xs, 8px);
-      color: var(--sys-color-icon-states-enabled);
-      content: "○";
-      font-size: 20px;
-      line-height: 1;
-      vertical-align: -2px;
-    }
-
-    :host
-      [role="radiogroup"]
-      > [role="radio"][aria-checked="true"]
-      .font-medium::before {
-      color: var(--sys-color-icon-states-active);
-      content: "◉";
-    }
-
-    :host [role="radiogroup"] > [role="radio"]:first-child .font-medium::after,
-    :host [role="radiogroup"] > [role="radio"]:last-child .font-medium::after {
-      color: var(--sys-color-text-neutral-high);
-      font-size: var(--sys-typography-size-body-2, 14px);
-      line-height: normal;
-    }
-
-    :host [role="radiogroup"] > [role="radio"]:first-child .font-medium::after {
-      content: "Agregar nuevo archivo de la APM";
-    }
-
-    :host [role="radiogroup"] > [role="radio"]:last-child .font-medium::after {
-      content: "Crear copia de una configuración existente";
-    }
-
-    /* La lupa conserva su caja de botón de ícono: roja al habilitarse y gris al deshabilitarse. */
-    :host
-      article
-      > section
-      > section
-      > div
-      > siaf-button
-      ::ng-deep
-      .siaf-button:not(:disabled) {
-      background-color: var(--sys-color-bg-brand-accent);
-      border-color: var(--sys-color-bg-brand-accent);
-      color: var(--sys-color-text-brand-white);
-    }
-
-    /* El bloque de selección es una superficie, no un control deshabilitado. */
-    :host article > section > section {
-      background-color: var(--sys-color-bg-surfaces-surface) !important;
-    }
-
-    :host article > section > section > p {
-      background-color: var(--sys-color-bg-surfaces-surface-low);
-      border-radius: var(--sys-radius-sm);
-      padding: var(--sys-padding-base-sm, 12px);
-    }
-
-    :host article > section > section > p + siaf-button {
-      margin-top: var(--sys-gap-base-lg, 24px);
-    }
-
-    :host main:has([role="radiogroup"]) article > header {
-      display: none;
-    }
-
     /* Solo en Carga documento plantilla, la tarjeta usa el recurso XLS de
        Figma y no ofrece reemplazar: el flujo de validación sigue en uploader. */
     :host ::ng-deep .apm-plantilla-upload siaf-uploader > div > div > siaf-icon:first-child {
@@ -681,42 +356,36 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
     class="apm-page min-h-[calc(100vh-56px)] bg-[var(--sys-color-bg-surfaces-surface-lowest)] text-text"
   >
     <div [attr.inert]="snack() ? '' : null">
-    <siaf-breadcrumb [items]="breadcrumbs" />
-    <siaf-page-header title="CONFIGURACIÓN DE ARCHIVOS DE LA APM">
-      @if (seleccionandoModo()) {
-        <div actions class="flex items-center gap-siaf-xs">
-          <siaf-button variant="outline" icon="close" (click)="cancelarModo()"
-            >Cancelar</siaf-button
-          >
-          <siaf-button variant="accent" icon="save" [disabled]="true"
-            >Grabar</siaf-button
-          >
-        </div>
-      }
-    </siaf-page-header>
+    <siaf-breadcrumb
+      [items]="breadcrumbs"
+      [showHome]="false"
+      desktopVisibleItemMaxWidth="min(360px, 48vw)"
+      [showVisibleItemTooltips]="false"
+    />
+    <siaf-page-header title="CONFIGURACIÓN DE ESTRUCTURAS DE LA APM" />
     <!-- El formulario inicia inmediatamente debajo del Content Head (gap vertical 0).
          Se conserva el padding horizontal y el inferior para todas las vistas del módulo. -->
     <section class="apm-content px-siaf-md pb-siaf-md pt-siaf-sm">
-      @if (!editando() && !seleccionandoModo()) {
+      @if (!editando()) {
         <article class="rounded-siaf-md bg-surface p-siaf-md">
           <header class="flex items-center gap-siaf-md">
             <h2 class="m-0 text-base font-bold uppercase">
-              Archivos de la APM
+              Estructuras de la APM
             </h2>
             <siaf-button
               class="ml-auto"
               variant="accent"
               icon="add"
               [iconOnly]="true"
-              ariaLabel="Registrar archivo"
+                    ariaLabel="Registrar estructura"
               (click)="iniciarAlta()"
             />
           </header>
           <div class="mt-siaf-md flex flex-col">
             <siaf-records-search-toolbar
               [value]="busqueda()"
-              placeholder="Buscar archivo"
-              (valueChange)="busqueda.set($any($event))"
+              placeholder="Buscar"
+              (valueChange)="cambiarBusqueda($any($event))"
               ><ng-container actions
                 ><siaf-button
                   variant="text"
@@ -738,7 +407,7 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
                 </siaf-tag>
               }
               @if (codigoFiltro()) {<siaf-tag variant="input" [removable]="true" removeLabel="Quitar filtro Código" (removed)="quitarFiltro('codigo')">Código: {{ codigoFiltro() }}</siaf-tag>}
-              @if (nombreFiltro()) {<siaf-tag variant="input" [removable]="true" removeLabel="Quitar filtro Nombre del archivo" (removed)="quitarFiltro('nombre')">Nombre: {{ nombreFiltro() }}</siaf-tag>}
+              @if (nombreFiltro()) {<siaf-tag variant="input" [removable]="true" removeLabel="Quitar filtro Nombre de la estructura" (removed)="quitarFiltro('nombre')">Nombre de la estructura: {{ nombreFiltro() }}</siaf-tag>}
               @if (tipoFiltro()) {<siaf-tag variant="input" [removable]="true" removeLabel="Quitar filtro Tipo" (removed)="quitarFiltro('tipo')">Tipo: {{ tipoFiltro() }}</siaf-tag>}
               @if (tipoAsignacionFiltro()) {<siaf-tag variant="input" [removable]="true" removeLabel="Quitar filtro Tipo de asignación" (removed)="quitarFiltro('tipoAsignacion')">Tipo de asignación: {{ tipoAsignacionFiltro() }}</siaf-tag>}
               @if (desdeFiltro()) {<siaf-tag variant="input" [removable]="true" removeLabel="Quitar filtro Fecha desde" (removed)="quitarFiltro('desde')">Fecha desde: {{ desdeFiltro() }}</siaf-tag>}
@@ -758,8 +427,7 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
                     @if (haySeccionesVisibles()) {<th class="w-10 px-siaf-xs"><span class="sr-only">Expandir detalle</span></th>}
                     @if (columnaBandejaVisible('anio')) {<th class="w-[85px] px-siaf-md">Año</th>}
                     @if (columnaBandejaVisible('codigo')) {<th class="w-[85px] px-siaf-md">Código</th>}
-                    @if (columnaBandejaVisible('nombre')) {<th class="w-[380px] px-siaf-md">Nombre del archivo</th>}
-                    @if (columnaBandejaVisible('prefijo')) {<th class="w-[90px] px-siaf-md">Prefijo</th>}
+                    @if (columnaBandejaVisible('nombre')) {<th class="w-[500px] px-siaf-md">Nombre de la estructura</th>}
                     @if (columnaBandejaVisible('tipo')) {<th class="w-[170px] px-siaf-md">Tipo</th>}
                     @if (columnaBandejaVisible('tipoControl')) {<th class="w-[160px] px-siaf-md">Tipo de control</th>}
                     @if (columnaBandejaVisible('plantilla')) {<th class="w-[200px] px-siaf-md">Documento plantilla</th>}
@@ -772,7 +440,7 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
                 <tbody
                   class="text-[length:var(--sys-typography-size-body-2,14px)] font-normal leading-normal"
                 >
-                  @for (a of archivosFiltrados(); track a.id) {
+                  @for (a of archivosPagina(); track a.id) {
                     <tr
                       class="h-14 cursor-pointer border-b border-[var(--sys-color-divider-default)] hover:bg-[var(--sys-color-bg-states-light-hover)]"
                       tabindex="0"
@@ -782,8 +450,7 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
                       @if (haySeccionesVisibles()) {<td class="px-siaf-xs text-center"><button type="button" class="inline-flex size-8 items-center justify-center rounded-siaf-sm hover:bg-surface-muted" [attr.aria-label]="(archivoExpandido(a.id) ? 'Contraer' : 'Expandir') + ' detalles de ' + a.nombre" (click)="$event.stopPropagation(); alternarArchivoExpandido(a.id)"><siaf-icon [name]="archivoExpandido(a.id) ? 'keyboard_arrow_up' : 'keyboard_arrow_down'" [size]="20" /></button></td>}
                       @if (columnaBandejaVisible('anio')) {<td class="w-[85px] px-siaf-md">{{ a.anio }}</td>}
                       @if (columnaBandejaVisible('codigo')) {<td class="w-[85px] px-siaf-md">{{ a.codigo }}</td>}
-                      @if (columnaBandejaVisible('nombre')) {<td class="w-[380px] whitespace-normal px-siaf-md py-siaf-sm">{{ a.nombre }}</td>}
-                      @if (columnaBandejaVisible('prefijo')) {<td class="w-[90px] px-siaf-md">{{ a.prefijo || '—' }}</td>}
+                      @if (columnaBandejaVisible('nombre')) {<td class="w-[500px] whitespace-normal px-siaf-md py-siaf-sm">{{ a.nombre }}</td>}
                       @if (columnaBandejaVisible('tipo')) {<td class="w-[170px] whitespace-normal px-siaf-md">{{ a.tipo }}</td>}
                       @if (columnaBandejaVisible('tipoControl')) {<td class="w-[160px] px-siaf-md">{{ a.tipoAsignacion || '—' }}</td>}
                       @if (columnaBandejaVisible('plantilla')) {<td class="w-[200px] whitespace-normal px-siaf-md">{{ a.plantilla || '—' }}</td>}
@@ -815,7 +482,7 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
                                         <table class="w-full min-w-[900px] border-collapse text-left text-sm"><thead class="bg-surface-high text-[10px] font-bold uppercase"><tr><th class="px-siaf-md py-siaf-sm">Código</th><th class="px-siaf-md py-siaf-sm">Archivo padre</th><th class="px-siaf-md py-siaf-sm">Nivel de agregación</th><th class="px-siaf-md py-siaf-sm">Operador</th><th class="px-siaf-md py-siaf-sm">Atributos comunes</th><th class="px-siaf-md py-siaf-sm">Montos a revisar</th></tr></thead><tbody>@for (regla of reglasDeArchivo(a); track regla.id) {<tr class="border-b border-[var(--sys-color-divider-default)]"><td class="px-siaf-md py-siaf-sm">{{ regla.codigo }}</td><td class="px-siaf-md py-siaf-sm">{{ regla.archivoPadre }}</td><td class="px-siaf-md py-siaf-sm">{{ regla.nivelAgregacion }}</td><td class="px-siaf-md py-siaf-sm">{{ regla.operador }}</td><td class="px-siaf-md py-siaf-sm">{{ etiquetasAtributos(regla.atributosComunes ?? []) }}</td><td class="px-siaf-md py-siaf-sm">{{ etiquetasAtributos(regla.montosARevisar ?? []) }}</td></tr>} @empty {<tr><td colspan="6" class="px-siaf-md py-siaf-sm text-text-muted">No hay reglas sumarizadas registradas.</td></tr>}</tbody></table>
                                       }
                                       @case ('referencias') {
-                                        <table class="w-full min-w-[720px] border-collapse text-left text-sm"><thead class="bg-surface-high text-[10px] font-bold uppercase"><tr><th class="px-siaf-md py-siaf-sm">Código</th><th class="px-siaf-md py-siaf-sm">Catálogo relacional</th><th class="px-siaf-md py-siaf-sm">Atributos comunes</th></tr></thead><tbody>@for (referencia of referenciasDeArchivo(a); track referencia.id) {<tr class="border-b border-[var(--sys-color-divider-default)]"><td class="px-siaf-md py-siaf-sm">{{ referencia.codigo }}</td><td class="px-siaf-md py-siaf-sm">{{ referencia.catalogoRelacional }}</td><td class="px-siaf-md py-siaf-sm">{{ etiquetasAtributos(referencia.atributosComunes) }}</td></tr>} @empty {<tr><td colspan="3" class="px-siaf-md py-siaf-sm text-text-muted">No hay referencias cruzadas registradas.</td></tr>}</tbody></table>
+                                        <table class="w-full min-w-[720px] border-collapse text-left text-sm"><thead class="bg-surface-high text-[10px] font-bold uppercase"><tr><th class="px-siaf-md py-siaf-sm">Código</th><th class="px-siaf-md py-siaf-sm">Catálogo relacional</th><th class="px-siaf-md py-siaf-sm">Atributos comunes</th></tr></thead><tbody>@for (referencia of referenciasDeArchivo(a); track referencia.id) {<tr class="border-b border-[var(--sys-color-divider-default)]"><td class="px-siaf-md py-siaf-sm">{{ referencia.codigo }}</td><td class="px-siaf-md py-siaf-sm">{{ etiquetaCatalogoRelacional(referencia.catalogoRelacional) }}</td><td class="px-siaf-md py-siaf-sm">{{ etiquetasAtributos(referencia.atributosComunes) }}</td></tr>} @empty {<tr><td colspan="3" class="px-siaf-md py-siaf-sm text-text-muted">No hay referencias cruzadas registradas.</td></tr>}</tbody></table>
                                       }
                                       @case ('firmantes') {
                                         <table class="w-full min-w-[720px] border-collapse text-left text-sm"><thead class="bg-surface-high text-[10px] font-bold uppercase"><tr><th class="px-siaf-md py-siaf-sm">Código</th><th class="px-siaf-md py-siaf-sm">Firmante</th><th class="px-siaf-md py-siaf-sm">Orden</th><th class="px-siaf-md py-siaf-sm">Documento firmado</th></tr></thead><tbody>@for (firmante of firmantesDeArchivo(a); track firmante.id) {<tr class="border-b border-[var(--sys-color-divider-default)]"><td class="px-siaf-md py-siaf-sm">{{ firmante.codigo }}</td><td class="px-siaf-md py-siaf-sm">{{ firmante.firmante }}</td><td class="px-siaf-md py-siaf-sm">{{ firmante.orden }}</td><td class="px-siaf-md py-siaf-sm"><siaf-status-tag [tone]="firmante.documentoFirmado ? 'success' : 'warning'" appearance="soft" size="small">{{ firmante.documentoFirmado ? 'Firmado' : 'Pendiente de firma' }}</siaf-status-tag></td></tr>} @empty {<tr><td colspan="4" class="px-siaf-md py-siaf-sm text-text-muted">No hay firmantes registrados.</td></tr>}</tbody></table>
@@ -847,110 +514,16 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
               class="mt-siaf-xs"
               position="Bottom"
               [rowPage]="true"
-              [pageSize]="10"
+              [page]="paginaBandeja()"
+              [pageSize]="filasPorPaginaBandeja()"
+              [rowsPerPage]="filasPorPaginaBandeja()"
               [totalItems]="archivosFiltrados().length"
-              [totalPages]="1"
+              [totalPages]="totalPaginasBandeja()"
+              (previous)="paginaAnteriorBandeja()"
+              (next)="paginaSiguienteBandeja()"
+              (rowsPerPageChange)="cambiarFilasPorPaginaBandeja($event)"
             />
           </div>
-        </article>
-      } @else if (seleccionandoModo()) {
-        <article class="rounded-siaf-md bg-surface p-siaf-md">
-          <header class="flex flex-wrap items-center gap-siaf-md">
-            <h2 class="m-0 text-base font-bold uppercase">
-              Agregar registro de archivos de la APM
-            </h2>
-            <siaf-button
-              class="ml-auto"
-              variant="outline"
-              (click)="cancelarModo()"
-              >Cancelar</siaf-button
-            >
-          </header>
-          <section class="mt-siaf-lg grid gap-siaf-lg">
-            <h3 class="m-0 text-sm font-bold uppercase">
-              Crear registro nuevo o crear una copia de configuración existente
-            </h3>
-            <div
-              class="grid gap-siaf-md md:grid-cols-2"
-              role="radiogroup"
-              aria-label="Tipo de registro"
-            >
-              <button
-                class="rounded-siaf-sm border p-siaf-md text-left"
-                [class.border-[var(--sys-color-border-states-focus)]]="
-                  modoAlta() === 'nuevo'
-                "
-                [class.bg-[var(--sys-color-bg-states-light-selected)]]="
-                  modoAlta() === 'nuevo'
-                "
-                [attr.aria-checked]="modoAlta() === 'nuevo'"
-                role="radio"
-                type="button"
-                (click)="seleccionarModo('nuevo')"
-              >
-                <span class="font-medium"
-                  >◉ Agregar nuevo archivo de la APM</span
-                ><small class="mt-1 block text-text-muted"
-                  >Agrega un registro vacío con los valores
-                  predeterminados.</small
-                ></button
-              ><button
-                class="rounded-siaf-sm border border-[var(--sys-color-divider-strong)] bg-surface p-siaf-md text-left"
-                [class.border-[var(--sys-color-border-states-focus)]]="
-                  modoAlta() === 'copia'
-                "
-                [class.bg-[var(--sys-color-bg-states-light-selected)]]="
-                  modoAlta() === 'copia'
-                "
-                [attr.aria-checked]="modoAlta() === 'copia'"
-                role="radio"
-                type="button"
-                (click)="seleccionarModo('copia')"
-              >
-                <span class="font-medium"
-                  >○ Crear copia de una configuración existente</span
-                ><small class="mt-1 block text-text-muted"
-                  >Selecciona un archivo de la APM como origen.</small
-                >
-              </button>
-            </div>
-            <section
-              class="rounded-siaf-sm bg-[var(--sys-color-bg-surfaces-surface-high)] p-siaf-md"
-            >
-              <div class="flex items-center gap-siaf-md">
-                <h3 class="m-0 text-sm font-bold uppercase">
-                  Seleccionar archivo de la APM
-                </h3>
-                <siaf-button
-                  class="ml-auto"
-                  variant="text"
-                  icon="search"
-                  [iconOnly]="true"
-                  ariaLabel="Buscar archivo de origen"
-                  [disabled]="modoAlta() !== 'copia'"
-                  (click)="abrirPanelOrigen()"
-                />
-              </div>
-              <p class="mt-siaf-md text-sm text-text-muted">
-                {{
-                  modoAlta() === "nuevo"
-                    ? "No se ha agregado ningún archivo. Haga clic en “Agregar nuevo archivo de la APM” para añadir un registro."
-                    : origenSeleccionado()
-                      ? origenSeleccionado()!.nombre +
-                        " — " +
-                        origenSeleccionado()!.tipo
-                      : "Seleccione un archivo de origen con la lupa."
-                }}
-              </p>
-              <siaf-button
-                variant="outline"
-                icon="add"
-                [disabled]="modoAlta() !== 'nuevo' && !origenSeleccionado()"
-                (click)="continuarAlta()"
-                >Agregar nuevo archivo de la APM</siaf-button
-              >
-            </section>
-          </section>
         </article>
       } @else {
         <article class="apm-record grid gap-siaf-sm bg-transparent">
@@ -959,38 +532,52 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
               <h2 class="m-0 text-base font-bold uppercase">
                 {{
                   esNuevo()
-                    ? "Agregar registro de archivos de la APM"
-                    : "Editar registro de archivos de la APM"
+                    ? "Agregar configuración de estructuras de la APM"
+                    : "Editar configuración de estructuras de la APM"
                 }}
               </h2>
               <div class="ml-auto flex gap-siaf-xs">
                 <siaf-button variant="outline" (click)="solicitarCancelarFormulario()"
                   >Cancelar</siaf-button
-                ><siaf-button variant="accent" [disabled]="!puedeGrabar() || archivoEnConsulta()" (click)="solicitarGrabar()"
+                ><siaf-button variant="accent" [disabled]="archivoEnConsulta()" (click)="solicitarGrabar()"
                   >Grabar</siaf-button
                 >
               </div>
             </header>
             @if (alertaFormulario()) {
-              <siaf-alert tone="error" [title]="alertaFormulario()" />
+              <div class="px-siaf-md pb-siaf-md">
+                <siaf-alert
+                  tone="error"
+                  [title]="tituloAlertaFormulario()"
+                  [description]="descripcionAlertaFormulario()"
+                  [showClose]="true"
+                  (closed)="cerrarAlertaFormulario()"
+                />
+              </div>
             }
-            <section class="grid gap-siaf-md px-siaf-md pb-siaf-md pt-0" [attr.inert]="archivoEnConsulta() ? '' : null">
-              <h3 class="m-0 text-sm font-bold uppercase">Datos del archivo</h3>
-              <div class="grid gap-siaf-md md:grid-cols-6">
+            <section class="grid gap-siaf-lg px-siaf-md pb-siaf-md pt-0" [attr.inert]="archivoEnConsulta() ? '' : null">
+              <h3 class="m-0 text-sm font-bold uppercase">Datos de estructura</h3>
+              <div class="grid gap-siaf-md md:grid-cols-[200px_200px_minmax(0,1fr)]">
                 <siaf-input
-                  class="md:col-span-1"
+                  class="w-[200px]"
                   label="Año"
+                  type="number"
                   [autoSuccess]="false"
                   [value]="borrador().anio"
-                  [disabled]="true"
+                  [disabled]="!esNuevo()"
+                  [error]="errorCampo('anio')"
+                  (valueChange)="cambiarAnio($any($event))"
                 /><siaf-input
-                  class="md:col-span-1"
+                  class="w-[200px]"
                   label="Código"
+                  type="number"
                   [autoSuccess]="false"
                   [value]="borrador().codigo"
-                  [disabled]="true"
+                  [disabled]="!esNuevo()"
+                  [error]="errorCampo('codigo')"
+                  (valueChange)="cambiarCodigo($any($event))"
                 /><siaf-input
-                  class="md:col-span-4"
+                  class="min-w-0"
                   label="Nombre"
                   [required]="true"
                   [autoSuccess]="false"
@@ -999,20 +586,33 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
                   (valueChange)="actualizar('nombre', $any($event))"
                 />
               </div>
-              <div class="grid gap-siaf-md md:grid-cols-6">
+              <div class="flex flex-wrap items-start gap-siaf-md">
+                <div class="flex w-[420px] min-w-0 items-start gap-siaf-xs">
+                  <siaf-input
+                    class="w-[200px] min-w-0 flex-none"
+                    label="Tipo"
+                    type="select"
+                    [required]="true"
+                    [autoSuccess]="false"
+                    [options]="opcionesConSeleccionar(opcionesTipoArchivo())"
+                    [value]="borrador().tipo"
+                    [error]="errorCampo('tipo')"
+                    (valueChange)="cambiarTipo($any($event))"
+                  />
+                  <siaf-button
+                    class="w-[204px] whitespace-nowrap"
+                    variant="outline"
+                    icon="content_copy"
+                    ariaLabel="Copiar configuración"
+                    [disabled]="!tipoSeleccionado() || archivoEnConsulta() || modoAlta() === 'copia'"
+                    (click)="solicitarCopiaConfiguracion()"
+                    >Copiar configuración</siaf-button
+                  >
+                </div>
+              </div>
+              <div class="flex flex-wrap items-start gap-siaf-md">
                 <siaf-input
-                  class="md:col-span-1"
-                  label="Tipo"
-                  type="select"
-                  [required]="true"
-                  [autoSuccess]="false"
-                  [options]="opcionesConSeleccionar(opcionesTipoArchivo())"
-                  [value]="borrador().tipo"
-                  [error]="errorCampo('tipo')"
-                  (valueChange)="cambiarTipo($any($event))"
-                />
-                <siaf-input
-                  class="md:col-span-1"
+                  class="w-[200px]"
                   label="Tipo de Control"
                   type="select"
                   [required]="tipoAsignacionHabilitado()"
@@ -1023,7 +623,7 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
                   [error]="errorCampo('tipoAsignacion')"
                   (valueChange)="cambiarTipoAsignacion($any($event))"
                 /><siaf-input
-                  class="md:col-span-2"
+                  class="w-[200px]"
                   label="Orden"
                   [required]="esAnexo()"
                   [disabled]="!esAnexo()"
@@ -1031,17 +631,29 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
                   [value]="orden()"
                   (valueChange)="cambiarOrden($any($event))"
                   [error]="errorOrden()"
-                /><siaf-input
-                  class="md:col-span-2"
-                  label="Prefijo"
-                  [required]="prefijoEsObligatorio()"
-                  [disabled]="!tipoSeleccionado()"
-                  [autoSuccess]="false"
-                  [value]="prefijo()"
-                  [error]="errorCampo('prefijo')"
-                  (valueChange)="cambiarPrefijo($any($event))"
                 />
+                <div class="flex min-w-[424px] flex-1 items-start gap-siaf-md">
+                  <siaf-input
+                    class="min-w-0 flex-1"
+                    label="Prefijo"
+                    [required]="prefijoEsObligatorio()"
+                    [disabled]="!tipoSeleccionado()"
+                    [autoSuccess]="false"
+                    [value]="prefijo()"
+                    [error]="errorPrefijo()"
+                    (valueChange)="cambiarPrefijo($any($event))"
+                  /><siaf-checkbox
+                    class="min-h-10 min-w-0 flex-1 self-start"
+                    label="Modificable por el pliego"
+                    [checked]="borrador().modificablePorPliego"
+                    [disabled]="archivoEnConsulta()"
+                    (checkedChange)="actualizarModificablePorPliego($event)"
+                  />
+                </div>
               </div>
+            </section>
+          </section>
+          <section class="min-w-0 rounded-siaf-md bg-surface p-siaf-md" [attr.inert]="archivoEnConsulta() ? '' : null">
               <div class="grid gap-siaf-md md:grid-cols-2">
                 <section class="grid gap-siaf-xs">
                   <div class="flex items-center gap-siaf-xs">
@@ -1056,7 +668,7 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
                       variant="accent"
                       icon="file_upload"
                       [iconOnly]="true"
-                      [disabled]="!tipoSeleccionado() || !!borrador().plantilla"
+                      [disabled]="!tipoSeleccionado()"
                       ariaLabel="Adjuntar documento plantilla"
                       (click)="adjuntarPlantilla()"
                     />
@@ -1087,7 +699,7 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
                       variant="accent"
                       icon="file_upload"
                       [iconOnly]="true"
-                      [disabled]="!tipoSeleccionado() || !!documentoReporte()"
+                      [disabled]="!tipoSeleccionado()"
                       ariaLabel="Adjuntar documento reporte"
                       (click)="adjuntarReporte()"
                     />
@@ -1103,18 +715,17 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
                 </section>
               </div>
             </section>
-          </section>
           <section class="apm-configuration rounded-siaf-md bg-surface p-siaf-md" [attr.inert]="archivoEnConsulta() ? '' : null">
             <div class="mb-siaf-md flex items-center gap-siaf-xs">
               <h3 class="m-0 text-sm font-bold uppercase">
-                Configuración de archivo
+                Configuración de estructura
               </h3>
             </div>
             <div class="apm-tab-panel apm-attributes-content-body flex w-full min-w-0 flex-col gap-siaf-lg border border-[var(--sys-color-divider-default)] px-siaf-lg py-siaf-md">
               <siaf-tabs
                 [tabs]="tabs"
                 [activeId]="pestana()"
-                ariaLabel="Configuración del archivo"
+                ariaLabel="Configuración de la estructura"
                 [fullWidth]="true"
                 [border]="false"
                 (activeIdChange)="pestana.set($event)"
@@ -1123,7 +734,7 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
                 <div class="apm-attributes-content-block flex w-full min-w-0 flex-col gap-siaf-lg">
                   <div class="flex items-center gap-siaf-xs">
                     <h3 class="m-0 text-sm font-bold uppercase">
-                      Atributos del archivo
+                      Atributos de estructura
                     </h3>
                     <siaf-button
                       class="ml-auto"
@@ -1156,7 +767,7 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
                         <siaf-pagination class="ml-auto min-w-0" position="Top" [pageSize]="10" [totalItems]="atributosVista().length" [totalPages]="1" />
                       </div>
                     </div>
-                    <div class="apm-attributes-table-scroll" aria-label="Tabla de atributos del archivo">
+                    <div class="apm-attributes-table-scroll" aria-label="Tabla de atributos de la estructura">
                       <table class="apm-attributes-table min-w-[2240px] w-full border-collapse text-sm">
                         <colgroup><col class="apm-attribute-selection-column" /><col class="w-[72px]" /><col class="w-[72px]" /><col class="w-[260px]" /><col class="w-[260px]" /><col class="w-[200px]" /><col class="w-[240px]" /><col class="w-[160px]" /><col class="w-[160px]" /><col class="w-[135px]" /><col class="w-[180px]" /><col class="w-[135px]" /><col class="w-[120px]" /><col class="w-[120px]" /></colgroup>
                         <thead class="bg-surface-high text-[10px] font-bold uppercase"><tr><th class="apm-attribute-selection-column p-0"></th><th class="p-siaf-sm"><span class="block truncate" siafTooltip>Código</span></th><th class="p-siaf-sm"><span class="block truncate" siafTooltip>Orden</span></th><th class="p-siaf-sm"><span class="block truncate" siafTooltip>Columna del Excel</span></th><th class="p-siaf-sm"><span class="block truncate" siafTooltip>Nombre del campo</span></th><th class="p-siaf-sm"><span class="block truncate" siafTooltip>Destino del dato</span></th><th class="p-siaf-sm"><span class="block truncate" siafTooltip>Clasificador</span></th><th class="p-siaf-sm"><span class="block truncate" siafTooltip>Nivel mínimo</span></th><th class="p-siaf-sm"><span class="block truncate" siafTooltip>Nivel máximo</span></th><th class="p-siaf-sm"><span class="block truncate" siafTooltip>Autogenerado</span></th><th class="p-siaf-sm"><span class="block truncate" siafTooltip>Derivado por</span></th><th class="p-siaf-sm"><span class="block truncate" siafTooltip>Tipo de dato</span></th><th class="p-siaf-sm"><span class="block truncate" siafTooltip>Obligatorio</span></th><th class="p-siaf-sm"><span class="block truncate" siafTooltip>Multianual</span></th></tr></thead>
@@ -1370,13 +981,25 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
           </section>
           <section class="rounded-siaf-md bg-surface p-siaf-md">
             <h3 class="m-0 mb-siaf-md text-sm font-bold uppercase">Vigencia</h3>
+            @if (alertaVigencia()) {
+              <siaf-alert
+                class="mb-siaf-md block"
+                tone="error"
+                title="No es posible inactivar la estructura"
+                description="La estructura es Archivo padre de una regla sumarizada activa."
+                [showClose]="true"
+                (closed)="cerrarAlertaVigencia()"
+              />
+            }
             <div class="grid gap-siaf-md md:grid-cols-3">
               <siaf-radio-group
+                #estadoRadio
                 label="Estado"
                 name="estado-archivo"
                 [inline]="true"
                 [options]="estados"
                 [value]="borrador().estado"
+                [disabled]="esNuevo()"
                 (valueChange)="solicitarCambioEstado($any($event))"
               />
               <div>
@@ -1384,15 +1007,19 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
                   label="Fecha desde"
                   [disabled]="true"
                   [value]="borrador().desde"
-                /><small class="mt-siaf-xxs block text-xs text-text-muted"
-                  >Será asignada cuando se grabe el registro</small
-                >
+                />@if (esNuevo()) {
+                  <small class="mt-siaf-xxs block text-xs text-text-muted">Será asignada cuando se grabe el registro</small>
+                }
               </div>
-              <siaf-input
-                label="Fecha hasta"
-                [disabled]="true"
-                [value]="borrador().hasta"
-              />
+              <div>
+                <siaf-input
+                  label="Fecha hasta"
+                  [disabled]="true"
+                  [value]="borrador().hasta"
+                />@if (inactivacionPendiente()) {
+                  <small class="mt-siaf-xxs block text-xs text-text-muted">Será asignada cuando se grabe el registro.</small>
+                }
+              </div>
             </div>
           </section>
         </article>
@@ -1410,15 +1037,11 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
           label="Año"
           type="select"
           [autoSuccess]="false"
-          [options]="[
-            { value: '', label: 'Todos' },
-            { value: '2027', label: '2027' },
-            { value: '2026', label: '2026' },
-          ]"
+          [options]="opcionesAnioFiltro()"
           [value]="filtrosBorrador().anio"
           (valueChange)="actualizarFiltroBorrador('anio', $any($event))"
         /><siaf-input label="Código" [value]="filtrosBorrador().codigo" (valueChange)="actualizarFiltroBorrador('codigo', $any($event))" />
-        <siaf-input label="Nombre del archivo" [value]="filtrosBorrador().nombre" (valueChange)="actualizarFiltroBorrador('nombre', $any($event))" />
+        <siaf-input label="Nombre de la estructura" [value]="filtrosBorrador().nombre" (valueChange)="actualizarFiltroBorrador('nombre', $any($event))" />
         <siaf-input label="Tipo" type="select" [autoSuccess]="false" [options]="opcionesConSeleccionar(opcionesTipoArchivo())" [value]="filtrosBorrador().tipo" (valueChange)="actualizarFiltroBorrador('tipo', $any($event))" />
         <siaf-input label="Tipo de asignación" type="select" [autoSuccess]="false" [options]="opcionesConSeleccionar(opcionesTipoAsignacion)" [value]="filtrosBorrador().tipoAsignacion" (valueChange)="actualizarFiltroBorrador('tipoAsignacion', $any($event))" />
         <siaf-input
@@ -1438,30 +1061,35 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
         </div
     ></siaf-side-nav>
     <siaf-selection-side-nav class="apm-copy-origin-search"
-      title="Agregar archivo de la APM"
+      title="Seleccionar configuración de origen"
       mode="single"
       [open]="panelOrigen()"
-      [rows]="origenesFiltrados()"
+      [rows]="origenesPagina()"
       [columns]="columnasOrigen"
       [selectedIds]="
         origenSeleccionado() ? [origenSeleccionado()!.id.toString()] : []
       "
-      [disabledIds]="origenesNoElegibles()"
       [searchValue]="busquedaOrigen()"
-      searchPlaceholder="Buscar por nombre o código"
+      searchPlaceholder="Buscar"
       [paginated]="true"
-      [fitContent]="true"
-      [pageSize]="10"
+      [fitContent]="false"
+      [showTopPagination]="false"
+      [page]="paginaOrigen()"
+      [pageSize]="filasPorPaginaOrigen()"
       [totalItems]="origenesFiltrados().length"
-      [totalPages]="1"
+      [totalPages]="totalPaginasOrigen()"
       [customTable]="true"
-      (searchChange)="busquedaOrigen.set($event)"
+      (searchChange)="cambiarBusquedaOrigen($event)"
       (filterRequested)="alternarFiltroAnioOrigen()"
       (selectionChange)="seleccionarOrigenPorId($event)"
       (accepted)="aceptarOrigen()"
       (closed)="cancelarOrigen()"
+      (previous)="paginaAnteriorOrigen()"
+      (next)="paginaSiguienteOrigen()"
+      (rowsPerPageChange)="cambiarFilasPorPaginaOrigen($event)"
     >
       <div class="flex min-h-8 items-center">
+        <span class="mr-siaf-xs whitespace-nowrap text-sm font-bold uppercase">Filtrar por</span>
         <span class="inline-flex h-8 items-center rounded-siaf-md border border-[var(--sys-color-border-states-enabled)] bg-surface px-siaf-xs py-siaf-xxs text-sm leading-normal text-text">
           Tipo: {{ tipoOrigen() }}
         </span>
@@ -1479,60 +1107,68 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
             <button type="button" class="inline-flex size-5 items-center justify-center rounded-siaf-sm text-[var(--sys-color-icon-states-enabled)]" aria-label="Quitar filtro Estado" (click)="estadoOrigenFiltro.set('')"><siaf-icon name="close" [size]="20" /></button>
           </span>
         }
-        @if (anioOrigenFiltro() || estadoOrigenFiltro()) {
-          <div class="ml-auto"><siaf-button variant="outline" size="sm" icon="delete" (click)="limpiarFiltrosOrigen()">Borrar filtros</siaf-button></div>
-        }
+        <div class="ml-auto"><siaf-button variant="outline" size="sm" icon="close" (click)="limpiarFiltrosOrigen()">Borrar filtros</siaf-button></div>
       </div>
-      <div class="mt-siaf-lg overflow-x-auto">
-        <table class="w-full min-w-[900px] border-collapse text-left text-sm">
+      <siaf-pagination
+        class="mt-siaf-xs"
+        position="Top"
+        [page]="paginaOrigen()"
+        [pageSize]="filasPorPaginaOrigen()"
+        [totalItems]="origenesFiltrados().length"
+        [totalPages]="totalPaginasOrigen()"
+        (previous)="paginaAnteriorOrigen()"
+        (next)="paginaSiguienteOrigen()"
+      />
+      <div class="mt-siaf-sm overflow-x-auto">
+        <table class="w-full min-w-[1120px] table-fixed border-collapse text-left text-sm">
+          <colgroup>
+            <col class="w-12" />
+            <col class="w-[120px]" />
+            <col class="w-[120px]" />
+            <col />
+            <col class="w-[200px]" />
+            <col class="w-[160px]" />
+            <col class="w-[160px]" />
+          </colgroup>
           <thead class="bg-surface-high text-xs font-bold uppercase">
             <tr class="h-10">
               <th class="w-12"></th>
               <th class="px-siaf-md">Año</th>
               <th class="px-siaf-md">Código</th>
-              <th class="px-siaf-md">Nombre del archivo</th>
+              <th class="px-siaf-md">Nombre de la estructura</th>
               <th class="px-siaf-md">Tipo</th>
               <th class="px-siaf-md">Fecha desde</th>
               <th class="px-siaf-md">Fecha hasta</th>
             </tr>
           </thead>
           <tbody>
-            @for (a of origenesFiltrados(); track a.id) {
+            @for (a of origenesPagina(); track a.id) {
               <tr
-                class="h-14 border-b border-[var(--sys-color-divider-default)]"
-                [class.cursor-pointer]="!tipoBloqueado(a)"
-                [class.opacity-50]="tipoBloqueado(a)"
+                class="h-[58px] cursor-pointer border-b border-[var(--sys-color-divider-default)]"
                 [class.bg-[var(--sys-color-bg-states-light-selected)]]="
                   origenSeleccionado()?.id === a.id
                 "
                 (click)="seleccionarOrigen(a)"
               >
-                <td class="px-siaf-md">
+                <td class="px-siaf-md align-middle text-center">
                   <input
+                    class="size-5 accent-[var(--sys-color-icon-states-active)]"
                     type="radio"
                     name="origen-apm"
                     [checked]="origenSeleccionado()?.id === a.id"
-                    [disabled]="tipoBloqueado(a)"
                     (click)="$event.stopPropagation()"
                     (change)="seleccionarOrigen(a)"
                     aria-label="Seleccionar archivo"
                   />
                 </td>
-                <td class="px-siaf-md">{{ a.anio }}</td>
-                <td class="px-siaf-md">{{ a.codigo }}</td>
-                <td class="px-siaf-md">
+                <td class="px-siaf-md align-middle">{{ a.anio }}</td>
+                <td class="px-siaf-md align-middle">{{ a.codigo }}</td>
+                <td class="px-siaf-md align-middle">
                   {{ a.nombre }}
-                  @if (a.id === 11) {<small class="ml-3 text-base font-bold text-[#0066FF]">← Elegir este registro</small>}
-                  @if (tipoBloqueado(a)) {
-                    <small
-                      class="block text-[var(--sys-color-text-feedback-danger)]"
-                      >{{ motivoBloqueo(a) }}</small
-                    >
-                  }
                 </td>
-                <td class="px-siaf-md">{{ a.tipo }}</td>
-                <td class="px-siaf-md">{{ a.desde }}</td>
-                <td class="px-siaf-md">{{ a.hasta }}</td>
+                <td class="px-siaf-md align-middle">{{ a.tipo }}</td>
+                <td class="px-siaf-md align-middle">{{ a.desde }}</td>
+                <td class="px-siaf-md align-middle">{{ a.hasta }}</td>
               </tr>
             } @empty {
               <tr>
@@ -1559,28 +1195,28 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
       class="apm-plantilla-upload"
       title="Carga documento plantilla"
       [open]="cargaPlantillaAbierta()"
-      description="Selecciona y carga el archivo de tu elección."
+      description="Selecciona y carga el documento de tu elección."
       accept=".xls,.xlsx"
       acceptedLabel="Solo admite archivos .xls, .xlsx"
       hint="Se permiten archivos de 10 MB como máximo"
       [maxSizeMb]="10"
-      invalidFormatMessage="AE-20: El archivo debe tener formato .xls o .xlsx."
+      invalidFormatMessage="El archivo debe tener formato .xls o .xlsx."
       (closed)="cancelarCargaPlantilla()"
       (confirmed)="confirmarCargaPlantilla($event)"
     />
     <siaf-upload-side-nav
       title="Carga documento reporte"
       [open]="cargaReporteAbierta()"
-      description="Selecciona y carga el archivo de tu elección."
+      description="Selecciona y carga el documento de tu elección."
       accept=".xls,.xlsx"
       acceptedLabel="Solo admite archivos .xls, .xlsx"
       hint="Se permiten archivos de 10 MB como máximo"
       [maxSizeMb]="10"
-      invalidFormatMessage="AE-20: El archivo debe tener formato .xls o .xlsx."
+      invalidFormatMessage="El archivo debe tener formato .xls o .xlsx."
       (closed)="cancelarCargaReporte()"
       (confirmed)="confirmarCargaReporte($event)"
     />
-    <siaf-side-panel class="apm-atributo-panel apm-registro-panel" [open]="panelAtributoAbierto()" [title]="editandoAtributo() ? 'Editar atributo del archivo' : 'Agregar atributo del archivo'" [confirmDisabled]="!atributoValido()" (closed)="cerrarAtributo()" (confirmed)="guardarAtributo()">
+    <siaf-side-panel class="apm-atributo-panel apm-registro-panel" [open]="panelAtributoAbierto()" [title]="editandoAtributo() ? 'Editar atributo de la estructura' : 'Agregar atributo a la estructura'" [confirmDisabled]="!atributoValido()" (closed)="cerrarAtributo()" (confirmed)="guardarAtributo()">
       <div class="flex flex-col gap-siaf-lg">
         <section><h3 class="mb-siaf-md text-sm font-bold uppercase">Columna</h3><div class="grid min-w-0 grid-cols-1 gap-siaf-md lg:grid-cols-4">
           <siaf-input class="min-w-0" label="Código" [value]="atributoBorrador().codigo.toString()" [disabled]="true" />
@@ -1630,10 +1266,19 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
       (applied)="aplicarColumnas()"
     />
     <siaf-modal [open]="confirmarEliminarAtributo()" [showIllustration]="false" title="¿Eliminar atributo?" description="El atributo seleccionado se retirará del formulario." (confirmed)="eliminarAtributo()" (closed)="confirmarEliminarAtributo.set(false)" />
-    <siaf-modal [open]="confirmarEliminarReglas()" variant="delete-record" [showIllustration]="false" title="¿Está seguro(a) de eliminar la regla sumarizada?" description="La regla sumarizada seleccionada se retirará de la lista del archivo." (confirmed)="eliminarReglasSeleccionadas()" (closed)="confirmarEliminarReglas.set(false)" />
-    <siaf-modal [open]="confirmarEliminarReferencia() !== null" variant="delete-record" [showIllustration]="false" title="¿Está seguro(a) de eliminar la referencia cruzada?" description="La referencia se retirará de la lista del archivo." (confirmed)="eliminarReferencia()" (closed)="confirmarEliminarReferencia.set(null)" />
-    <siaf-modal [open]="confirmarEliminarFirmante() !== null" variant="delete-record" [showIllustration]="false" title="¿Está seguro(a) de eliminar al firmante?" description="El firmante se retirará de la lista del archivo." (confirmed)="eliminarFirmante()" (closed)="confirmarEliminarFirmante.set(null)" />
-    <siaf-modal [open]="confirmarReinicioDemo()" variant="custom" [showIllustration]="false" title="¿Reiniciar demo?" description="Se restaurarán los datos iniciales de Archivos de la APM." (confirmed)="reiniciarDemo()" (canceled)="confirmarReinicioDemo.set(false)" (closed)="confirmarReinicioDemo.set(false)" />
+    <siaf-modal
+      [open]="confirmarCopiaConfiguracion()"
+      [showIllustration]="false"
+      title="¿Desea copiar la configuración de una estructura de otro año?"
+      description="Se mostrarán las estructuras del mismo tipo registradas en otros años."
+      (confirmed)="confirmarSolicitudCopia()"
+      (canceled)="cancelarSolicitudCopia()"
+      (closed)="cancelarSolicitudCopia()"
+    />
+    <siaf-modal [open]="confirmarEliminarReglas()" variant="delete-record" [showIllustration]="false" title="¿Está seguro(a) de eliminar la regla sumarizada?" description="La regla sumarizada seleccionada se retirará de la lista de la estructura." (confirmed)="eliminarReglasSeleccionadas()" (closed)="confirmarEliminarReglas.set(false)" />
+    <siaf-modal [open]="confirmarEliminarReferencia() !== null" variant="delete-record" [showIllustration]="false" title="¿Está seguro(a) de eliminar la referencia cruzada?" description="La referencia se retirará de la lista de la estructura." (confirmed)="eliminarReferencia()" (closed)="confirmarEliminarReferencia.set(null)" />
+    <siaf-modal [open]="confirmarEliminarFirmante() !== null" variant="delete-record" [showIllustration]="false" title="¿Está seguro(a) de eliminar al firmante?" description="El firmante se retirará de la lista de la estructura." (confirmed)="eliminarFirmante()" (closed)="confirmarEliminarFirmante.set(null)" />
+    <siaf-modal [open]="confirmarReinicioDemo()" variant="custom" [showIllustration]="false" title="¿Reiniciar demo?" description="Se restaurarán los datos iniciales de Estructuras de la APM." (confirmed)="reiniciarDemo()" (canceled)="confirmarReinicioDemo.set(false)" (closed)="confirmarReinicioDemo.set(false)" />
     <siaf-modal
       [open]="confirmarPlantilla()"
       variant="custom"
@@ -1647,7 +1292,7 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
     <siaf-modal
       [open]="confirmarGuardar()"
       variant="custom"
-      title="¿Grabar archivo de la APM?"
+      title="¿Grabar estructura de la APM?"
       description="El registro se grabará."
       illustrationSrc="assets/figma/modals/save_1.svg"
       [showIllustration]="true"
@@ -1669,8 +1314,8 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
       [open]="confirmarInactivacion()"
       variant="custom"
       [showIllustration]="false"
-      title="¿Está seguro(a) de inactivar el archivo?"
-      description="El archivo dejará de estar disponible, pero su información no será eliminada."
+      title="¿Está seguro(a) de inactivar la estructura?"
+      description="La estructura dejará de estar disponible, pero su información no será eliminada."
       (confirmed)="confirmarInactivacionArchivo()"
       (canceled)="cancelarInactivacion()"
       (closed)="cancelarInactivacion()"
@@ -1688,6 +1333,9 @@ const limpiarFirmantesMockIniciales = (archivo: Archivo): Archivo => {
   </main>`,
 })
 export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
+  private scrollRaizAnterior = '';
+  private scrollBodyAnterior = '';
+  private bloqueoDesplazamientoActivo = false;
   private static readonly IDENTIFICADORES_TECNICOS: Readonly<Record<string, string>> = {
     Pliego: 'PLIEGO',
     'Unidad ejecutora': 'UNIDAD_EJECUTORA',
@@ -1720,12 +1368,15 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
   private readonly estadoCatalogo = inject(CatalogoArchivosApmStateService);
   private readonly snackbarCatalogo = inject(CatalogoArchivosApmSnackbarService);
   @ViewChild('snackbarHost') private snackbarHost?: ElementRef<HTMLElement>;
+  @ViewChild('estadoRadio') private estadoRadio?: RadioComponent;
   private focoAntesSnackbar: HTMLElement | null = null;
   readonly breadcrumbs = [
     { label: "Inicio", href: "/panel" },
-    { label: "Clasificadores y catálogos" },
-    { label: "Catálogos" },
-    { label: "Catálogo de archivos de la APM" },
+    { label: "Procesos presupuesto" },
+    { label: "Programación Multianual, Formulación y Aprobación Presupuestaria" },
+    { label: "Programación Multianual Presupuestaria - PMP" },
+    { label: "Configuración de Estructuras de la APM" },
+    { label: "Configuración" },
   ];
   get tabs(): TabItem[] {
     const archivo = this.borrador();
@@ -1740,21 +1391,8 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
     { label: "Activo", value: "Activo" },
     { label: "Inactivo", value: "Inactivo" },
   ];
-  readonly opcionesTipoArchivo = computed(() => [
-    {
-      value: "1 - APM de Gastos",
-      label: "1 - APM de Gastos",
-    },
-    {
-      value: "2 - Anexo",
-      label: "2 - Anexo",
-    },
-    { value: "3 - Pie de Página", label: "3 - Pie de Página" },
-  ]);
-  readonly opcionesTipoAsignacion = [
-    { value: "Techo", label: "Techo" },
-    { value: "Piso", label: "Piso" },
-  ];
+  readonly opcionesTipoArchivo = computed(() => TIPOS_ESTRUCTURA);
+  readonly opcionesTipoAsignacion = TIPOS_CONTROL;
   readonly archivos = this.estadoCatalogo.archivos;
   readonly busqueda = signal("");
   readonly archivosExpandidos = signal<ReadonlySet<number>>(new Set());
@@ -1767,8 +1405,8 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
   ];
   readonly panelColumnas = signal(false);
   readonly confirmarReinicioDemo = signal(false);
-  readonly columnasGeneralesVisibles = signal<ReadonlySet<string>>(new Set(['anio', 'codigo', 'nombre', 'prefijo', 'tipo', 'estado', 'desde', 'hasta']));
-  readonly borradorColumnasGeneralesVisibles = signal<ReadonlySet<string>>(new Set(['anio', 'codigo', 'nombre', 'prefijo', 'tipo', 'estado', 'desde', 'hasta']));
+  readonly columnasGeneralesVisibles = signal<ReadonlySet<string>>(new Set(['anio', 'codigo', 'nombre', 'tipo', 'estado', 'desde', 'hasta']));
+  readonly borradorColumnasGeneralesVisibles = signal<ReadonlySet<string>>(new Set(['anio', 'codigo', 'nombre', 'tipo', 'estado', 'desde', 'hasta']));
   /** La bandeja inicia como consulta plana; el usuario habilita los detalles desde Columnas visibles. */
   readonly seccionesVisibles = signal<ReadonlySet<SeccionDetalleArchivo>>(new Set());
   readonly borradorSeccionesVisibles = signal<ReadonlySet<SeccionDetalleArchivo>>(new Set());
@@ -1779,7 +1417,7 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
     { label: 'Reiniciar demo', value: 'reiniciar-demo' },
   ];
   readonly columnasGenerales: DocumentsRecordsColumn[] = [
-    ['anio', 'Año'], ['codigo', 'Código'], ['nombre', 'Nombre del archivo'], ['prefijo', 'Prefijo'], ['tipo', 'Tipo'], ['tipoControl', 'Tipo de control'], ['plantilla', 'Documento plantilla'], ['reporte', 'Documento reporte'], ['estado', 'Estado'], ['desde', 'Fecha desde'], ['hasta', 'Fecha hasta'],
+    ['anio', 'Año'], ['codigo', 'Código'], ['nombre', 'Nombre de la estructura'], ['tipo', 'Tipo'], ['tipoControl', 'Tipo de control'], ['plantilla', 'Documento plantilla'], ['reporte', 'Documento reporte'], ['estado', 'Estado'], ['desde', 'Fecha desde'], ['hasta', 'Fecha hasta'],
   ].map(([key, label]) => ({ key, label, visibility: 'visible', group: 'default' }));
   readonly seccionesColumnas: ColumnVisibilityPanelSection[] = [
     { label: 'ATRIBUTOS', columns: ['Código', 'Orden', 'Columna Excel', 'Nombre del campo', 'Destino del dato', 'Clasificador', 'Nivel mínimo', 'Nivel máximo', 'Autogenerado', 'Derivado por', 'Tipo de dato', 'Obligatorio', 'Multianual'].map((label, indice) => ({ key: `atributos-${indice}`, label, visibility: 'visible' as const, group: 'more' as const })), collapsible: true },
@@ -1791,7 +1429,7 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
     this.borradorColumnasGeneralesVisibles().has(clave) || this.borradorCamposInternosVisibles().has(clave);
   // La vista inicial del catálogo parte de la programación vigente.
   // Un string vacío representa un filtro retirado desde los tags aplicados.
-  readonly anioFiltro = signal("2027");
+  readonly anioFiltro = signal(this.anioPropuesto());
   readonly codigoFiltro = signal("");
   readonly nombreFiltro = signal("");
   readonly tipoFiltro = signal("");
@@ -1799,11 +1437,15 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
   readonly estadoFiltro = signal<Estado | "">("Activo");
   readonly desdeFiltro = signal("");
   readonly hastaFiltro = signal("");
-  readonly filtrosBorrador = signal({ anio: '2027', codigo: '', nombre: '', tipo: '', tipoAsignacion: '', estado: 'Activo' as Estado | '', desde: '', hasta: '' });
+  readonly filtrosBorrador = signal({ anio: this.anioPropuesto(), codigo: '', nombre: '', tipo: '', tipoAsignacion: '', estado: 'Activo' as Estado | '', desde: '', hasta: '' });
+  readonly paginaBandeja = signal(1);
+  readonly filasPorPaginaBandeja = signal(10);
   readonly filtros = signal(false);
   readonly editando = signal(false);
   readonly seleccionandoModo = signal(false);
   readonly modoAlta = signal<"nuevo" | "copia">("nuevo");
+  /** MSG-029: la decisión de abrir el flujo de copia es independiente de seleccionar un origen. */
+  readonly confirmarCopiaConfiguracion = signal(false);
   readonly panelOrigen = signal(false);
   readonly busquedaOrigen = signal("");
   /** Filtros adicionales del panel; el tipo viene siempre del formulario. */
@@ -1812,6 +1454,10 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
   readonly panelFiltrosOrigen = signal(false);
   readonly filtrosOrigenBorrador = signal<{ anio: string; estado: Estado | '' }>({ anio: '', estado: '' });
   readonly origenSeleccionado = signal<Archivo | null>(null);
+  readonly paginaOrigen = signal(1);
+  readonly filasPorPaginaOrigen = signal(10);
+  /** Evita sobrescribir el correlativo si fue corregido expresamente durante el alta. */
+  readonly codigoModificadoManualmente = signal(false);
   readonly orden = signal("1");
   readonly tipoAsignacion = signal("");
   readonly prefijo = signal("");
@@ -1841,20 +1487,7 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
     const reglas = this.reglasVista();
     return reglas.length > 0 && reglas.every((regla) => this.reglasSeleccionadas().has(regla.id));
   });
-  readonly firmantesDisponibles = [
-    'Patricia Mendoza Ruiz',
-    'Jorge Salazar Torres',
-    'Carmen Valdivia López',
-    'Ricardo Fernández Castro',
-    'Loli Jhover Chavez',
-    'Cinthya Bravo',
-    'Diego Cárdenas Ochoa',
-    'Laura Dávila Cotrina',
-    'Sergio Espinoza',
-    'Patricia CIME',
-    'Peggy Alcón',
-    'Cristina Mendoza',
-  ].map((value) => ({ value, label: value }));
+  readonly firmantesDisponibles = BANCO_FIRMANTES.map((value) => ({ value, label: value }));
   readonly firmanteEsNuevo = signal(false);
   readonly firmanteEditandoId = signal<number | null>(null);
   readonly firmanteBorrador = signal<Firmante>({ id: 0, codigo: 1, firmante: '', orden: '', documentoFirmado: false });
@@ -1866,49 +1499,15 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
   readonly borradoresReferencias = signal<Readonly<Record<number, ReferenciaCruzada>>>({});
   readonly erroresReferencias = signal<Readonly<Record<number, string>>>({});
   readonly confirmarEliminarReferencia = signal<number | null>(null);
-  readonly catalogosRelacionales = [
-    { value: '14 - Ingresos por Fuente', label: '14 - Ingresos por Fuente' },
-    { value: '15 - Objeto del Gasto por Fuente', label: '15 - Objeto del Gasto por Fuente' },
-  ];
-  readonly nivelesAgregacion = ['Pliego', 'Unidad Ejecutora'].map((value) => ({ value, label: value }));
-  readonly operadoresRegla = [
-    ['3 - Igual (=)', '3 - Igual (=)'],
-    ['4 - Mayor o igual (>=)', '4 - Mayor o igual (>=)'],
-    ['5 - Menor o igual (<=)', '5 - Menor o igual (<=)'],
-  ].map(([value, label]) => ({ value, label }));
-  readonly columnasPlantilla = [
-    'PLIEGO',
-    'UNIDAD_EJECUTORA',
-    'FUENTE',
-    'CATEGORIA_GASTO',
-    'OBJETO_GASTO',
-    'ANO_1',
-    'ANO_2',
-    'ANO_3',
-  ].map((value) => ({ value, label: this.identificadorTecnico(value) }));
-  readonly destinosAtributo = ['1 - Cabecera','2 - Detalle JSON'].map(value=>({value,label:value}));
-  readonly tiposDato = ['Texto','Numérico','Monto','Fecha'].map(value=>({value,label:value}));
-  readonly clasificadores = ['1 - Institucional','4 - Objeto del gasto','5 - Fuente de financiamiento','6 - Categoría del gasto'].map(value=>({value,label:value}));
-  readonly derivados = [
-    { value: 'CATALOGO PADRE', label: 'Catálogo padre' },
-    { value: 'CORTE NIVEL', label: 'Corte nivel' },
-  ];
-  readonly nivelesPorClasificador: Record<string, { value: string; label: string }[]> = {
-    '1 - Institucional': [],
-    '4 - Objeto del gasto': [
-      '1 - Genérica',
-      '2 - Subgenérica',
-      '3 - Subgenérica det',
-      '4 - Específica',
-    ].map(value => ({ value, label: value })),
-    '5 - Fuente de financiamiento': [
-      '1 - Fuente',
-      '2 - Subfuente',
-    ].map(value => ({ value, label: value })),
-    '6 - Categoría del gasto': [
-      '1 - Categoría',
-    ].map(value => ({ value, label: value })),
-  };
+  readonly catalogosRelacionales = CATALOGOS_RELACIONALES;
+  readonly nivelesAgregacion = NIVELES_AGREGACION;
+  readonly operadoresRegla = OPERADORES_REGLA;
+  readonly columnasPlantilla = COLUMNAS_PLANTILLA.map((value) => ({ value, label: this.identificadorTecnico(value) }));
+  readonly destinosAtributo = DESTINOS_ATRIBUTO;
+  readonly tiposDato = TIPOS_DATO;
+  readonly clasificadores = CLASIFICADORES;
+  readonly derivados = DERIVADOS;
+  readonly nivelesPorClasificador = NIVELES_POR_CLASIFICADOR;
   readonly atributosVista = computed(() => this.borrador().atributos.map((a, i) => this.normalizarAtributo(a, i)));
   readonly referenciasVista = computed(() => this.borrador().referencias.map((referencia, indice) => this.normalizarReferencia(referencia, indice)));
   readonly firmantesVista = computed(() => this.borrador().firmantes.map((firmante, indice) => this.normalizarFirmante(firmante, indice)));
@@ -1925,9 +1524,10 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
       : `${(archivo.size / (1024 * 1024)).toFixed(1)}MB`;
   });
   readonly alertaFormulario = signal("");
+  readonly alertaVigencia = signal(false);
   readonly camposConError = signal<string[]>([]);
   readonly esNuevo = signal(false);
-  readonly borrador = signal<Archivo>(structuredClone(ANEXO_12));
+  readonly borrador = signal<Archivo>(crearBorradorInicial());
   readonly pestana = signal("atributos");
   readonly confirmarPlantilla = signal(false);
   readonly plantillaPendiente = signal("");
@@ -1952,23 +1552,37 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
         `${a.codigo} ${a.nombre}`
           .toLowerCase()
           .includes(this.busqueda().toLowerCase()),
-    ),
+    ).sort((a, b) => this.ordenCreacionDescendente(a, b)),
   );
+  readonly totalPaginasBandeja = computed(() =>
+    Math.max(1, Math.ceil(this.archivosFiltrados().length / this.filasPorPaginaBandeja())),
+  );
+  readonly archivosPagina = computed(() => {
+    const pagina = Math.min(this.paginaBandeja(), this.totalPaginasBandeja());
+    const inicio = (pagina - 1) * this.filasPorPaginaBandeja();
+    return this.archivosFiltrados().slice(inicio, inicio + this.filasPorPaginaBandeja());
+  });
+  readonly opcionesAnioFiltro = computed(() => [
+    { value: '', label: 'Todos' },
+    ...Array.from(new Set(this.archivos().map((archivo) => archivo.anio)))
+      .sort((a, b) => Number(b) - Number(a))
+      .map((anio) => ({ value: anio, label: anio })),
+  ]);
   readonly columnasOrigen = [
     { key: "anio", label: "Año" },
     { key: "codigo", label: "Código" },
-    { key: "nombre", label: "Nombre del archivo" },
+    { key: "nombre", label: "Nombre de la estructura" },
     { key: "tipo", label: "Tipo" },
     { key: "desde", label: "Fecha desde" },
     { key: "hasta", label: "Fecha hasta" },
   ];
-  readonly tipoOrigen = computed(() => this.borrador().tipo || "2 - Anexo");
+  readonly tipoOrigen = computed(() => this.borrador().tipo || "");
   readonly origenesFiltrados = computed(() =>
     this.archivos()
       .filter(
         (a) =>
-          // El alta por copia siempre se prepara para la programación destino 2027.
-          a.anio !== "2027" &&
+          // RN-GEN-007: el origen corresponde al mismo Tipo y a otro Año.
+          a.anio !== this.borrador().anio &&
           a.tipo === this.tipoOrigen() &&
           (!this.anioOrigenFiltro() || a.anio === this.anioOrigenFiltro()) &&
           (!this.estadoOrigenFiltro() || a.estado === this.estadoOrigenFiltro()) &&
@@ -1976,17 +1590,39 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
             .toLowerCase()
             .includes(this.busquedaOrigen().toLowerCase()),
       )
-      .sort((a, b) => Number(b.anio) - Number(a.anio) || Number(a.codigo) - Number(b.codigo)),
+      .sort((a, b) => Number(b.anio) - Number(a.anio) || Number(b.codigo) - Number(a.codigo)),
   );
+  readonly totalPaginasOrigen = computed(() =>
+    Math.max(1, Math.ceil(this.origenesFiltrados().length / this.filasPorPaginaOrigen())),
+  );
+  readonly origenesPagina = computed(() => {
+    const pagina = Math.min(this.paginaOrigen(), this.totalPaginasOrigen());
+    const inicio = (pagina - 1) * this.filasPorPaginaOrigen();
+    return this.origenesFiltrados().slice(inicio, inicio + this.filasPorPaginaOrigen());
+  });
   readonly origenesNoElegibles = computed(() =>
     this.origenesFiltrados()
       .filter((archivo) => this.tipoBloqueado(archivo))
       .map((archivo) => String(archivo.id)),
   );
   readonly errorOrden = computed(() =>
-    this.ordenOcupado()
-      ? `AE-03: Ya existe un anexo con el orden ${this.orden()} para el año ${this.borrador().anio}.`
-      : "",
+    this.errorCampo("orden") ||
+    (this.ordenOcupado()
+      ? `Ya existe un anexo con el orden ${this.orden()} para el año ${this.borrador().anio}.`
+      : ""),
+  );
+  readonly alertaObligatoriosPendientes = computed(
+    () => Boolean(this.alertaFormulario()) && this.camposObligatoriosInvalidos().length > 0,
+  );
+  readonly tituloAlertaFormulario = computed(() =>
+    this.alertaObligatoriosPendientes()
+      ? "Campos obligatorios pendientes"
+      : "No se puede grabar la estructura",
+  );
+  readonly descripcionAlertaFormulario = computed(() =>
+    this.alertaObligatoriosPendientes()
+      ? "No se puede grabar la estructura. Complete los campos obligatorios señalados e inténtelo nuevamente."
+      : this.alertaFormulario(),
   );
   readonly tipoSeleccionado = computed(() => Boolean(this.borrador().tipo));
   readonly esAnexo = computed(() => this.borrador().tipo === "2 - Anexo");
@@ -1994,53 +1630,69 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
     ["1 - APM de Gastos", "2 - Anexo"].includes(this.borrador().tipo),
   );
   readonly prefijoEsObligatorio = computed(() => this.tipoAsignacionHabilitado());
-  readonly archivoEnConsulta = computed(
-    () => !this.esNuevo() && this.borrador().estado === "Inactivo",
-  );
+  readonly archivoEnConsulta = computed(() => {
+    if (this.esNuevo()) return false;
+    const borrador = this.borrador();
+    const registroPersistido = this.archivos().find((archivo) => archivo.id === borrador.id);
+    return registroPersistido?.estado === "Inactivo" && borrador.estado === "Inactivo";
+  });
+  readonly inactivacionPendiente = computed(() => {
+    if (this.esNuevo() || this.borrador().estado !== "Inactivo") return false;
+    return this.archivos().find((archivo) => archivo.id === this.borrador().id)?.estado === "Activo";
+  });
   constructor() {
-    this.estadoCatalogo.inicializarUnaVez(
-      structuredClone(BASE).map(limpiarFirmantesMockIniciales),
-    );
+    this.estadoCatalogo.inicializarUnaVez(materializarDatosBase());
     const mensajeExito = this.snackbarCatalogo.consumeForTray();
     if (mensajeExito) this.mostrarSnackbarExito(mensajeExito);
-    if (location.pathname.endsWith("/nuevo")) this.seleccionandoModo.set(true);
+    if (location.pathname.endsWith("/nuevo")) this.nuevo();
   }
   ngAfterViewInit(): void {
     if (this.snack()) this.enfocarCierreSnackbar();
   }
   ngOnDestroy(): void {
+    this.restaurarDesplazamientoPrincipal();
     // Durante Grabar la instancia puede destruirse antes de que la bandeja
     // consuma el mensaje diferido. No se descarta esa única notificación.
     if (!this.snackbarCatalogo.hasPendingForTray()) this.snackbarCatalogo.dismiss();
   }
   iniciarAlta() {
-    // La vista se activa antes de navegar. Así sigue siendo visible aun si el
-    // enrutador reutiliza esta instancia para la ruta /nuevo.
-    this.editando.set(false);
     this.modoAlta.set("nuevo");
     this.origenSeleccionado.set(null);
-    this.seleccionandoModo.set(true);
-    void this.router.navigateByUrl("/procesos/catalogo-archivos-apm/nuevo");
+    this.nuevo();
+    void this.router.navigateByUrl("/procesos/configuracion-estructuras-apm/nuevo");
   }
   cancelarModo() {
     this.seleccionandoModo.set(false);
-    void this.router.navigateByUrl("/procesos/catalogo-archivos-apm");
+    void this.router.navigateByUrl("/procesos/configuracion-estructuras-apm");
   }
   seleccionarModo(modo: "nuevo" | "copia") {
     this.modoAlta.set(modo);
     this.panelOrigen.set(false);
     this.origenSeleccionado.set(null);
   }
+  solicitarCopiaConfiguracion(): void {
+    if (!this.tipoSeleccionado() || this.archivoEnConsulta()) return;
+    this.confirmarCopiaConfiguracion.set(true);
+  }
+  confirmarSolicitudCopia(): void {
+    this.confirmarCopiaConfiguracion.set(false);
+    this.abrirPanelOrigen();
+  }
+  cancelarSolicitudCopia(): void {
+    this.confirmarCopiaConfiguracion.set(false);
+  }
   abrirPanelOrigen() {
-    if (this.modoAlta() !== "copia") return;
+    if (!this.tipoSeleccionado() || this.archivoEnConsulta()) return;
     this.origenSeleccionado.set(null);
     this.busquedaOrigen.set("");
     this.anioOrigenFiltro.set("");
     this.estadoOrigenFiltro.set("");
+    this.paginaOrigen.set(1);
     this.panelOrigen.set(true);
+    this.bloquearDesplazamientoPrincipal();
   }
   seleccionarOrigen(a: Archivo) {
-    if (!this.tipoBloqueado(a)) this.origenSeleccionado.set(a);
+    this.origenSeleccionado.set(a);
   }
   seleccionarOrigenPorId(ids: string[]) {
     const id = Number(ids[0]);
@@ -2049,10 +1701,40 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
   }
   cancelarOrigen() {
     this.panelOrigen.set(false);
+    this.restaurarDesplazamientoPrincipal();
+  }
+  private bloquearDesplazamientoPrincipal(): void {
+    if (this.bloqueoDesplazamientoActivo) return;
+    this.scrollRaizAnterior = document.documentElement.style.overflow;
+    this.scrollBodyAnterior = document.body.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.overflow = 'hidden';
+    this.bloqueoDesplazamientoActivo = true;
+  }
+  private restaurarDesplazamientoPrincipal(): void {
+    if (!this.bloqueoDesplazamientoActivo) return;
+    document.documentElement.style.overflow = this.scrollRaizAnterior;
+    document.body.style.overflow = this.scrollBodyAnterior;
+    this.bloqueoDesplazamientoActivo = false;
   }
   limpiarFiltrosOrigen() {
     this.anioOrigenFiltro.set("");
     this.estadoOrigenFiltro.set("");
+    this.paginaOrigen.set(1);
+  }
+  cambiarBusquedaOrigen(valor: string): void {
+    this.busquedaOrigen.set(valor);
+    this.paginaOrigen.set(1);
+  }
+  paginaAnteriorOrigen(): void {
+    this.paginaOrigen.update((pagina) => Math.max(1, pagina - 1));
+  }
+  paginaSiguienteOrigen(): void {
+    this.paginaOrigen.update((pagina) => Math.min(this.totalPaginasOrigen(), pagina + 1));
+  }
+  cambiarFilasPorPaginaOrigen(filas: number): void {
+    this.filasPorPaginaOrigen.set(filas);
+    this.paginaOrigen.set(1);
   }
   abrirFiltrosOrigen(): void {
     this.filtrosOrigenBorrador.set({ anio: this.anioOrigenFiltro(), estado: this.estadoOrigenFiltro() });
@@ -2065,15 +1747,18 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
     const filtros = this.filtrosOrigenBorrador();
     this.anioOrigenFiltro.set(filtros.anio);
     this.estadoOrigenFiltro.set(filtros.estado);
+    this.paginaOrigen.set(1);
     this.panelFiltrosOrigen.set(false);
   }
   alternarFiltroAnioOrigen() {
     this.abrirFiltrosOrigen();
   }
   aceptarOrigen() {
-    if (!this.origenSeleccionado()) return;
+    const origen = this.origenSeleccionado();
+    if (!origen) return;
     this.panelOrigen.set(false);
-    this.continuarAlta();
+    this.restaurarDesplazamientoPrincipal();
+    this.aplicarCopia(origen);
   }
   tipoBloqueado(a: Archivo) {
     return (
@@ -2096,7 +1781,7 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
     );
   }
   motivoBloqueo(a: Archivo) {
-    return `El año destino 2027 ya tiene un ${a.tipo}.`;
+    return `El año destino ${this.borrador().anio} ya tiene un ${a.tipo}.`;
   }
   continuarAlta() {
     if (this.modoAlta() === "nuevo") {
@@ -2104,39 +1789,70 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
       return;
     }
     const origen = this.origenSeleccionado();
-    if (!origen) return;
-    this.esNuevo.set(true);
-    this.reemplazoConfirmado.set(false);
+    // Compatibilidad con el flujo anterior, que invocaba este método antes
+    // de abrir el formulario. El flujo actual ya llega con el borrador activo.
+    if (origen && !this.editando()) this.nuevo();
+    if (origen) this.aplicarCopia(origen);
+  }
+  private aplicarCopia(origen: Archivo): void {
+    const destino = this.borrador();
+    const ordenDestino = destino.tipo === "2 - Anexo"
+      ? this.orden() || String(this.siguienteOrden())
+      : "";
     const copia = structuredClone(origen);
-    copia.id = Date.now();
-    copia.anio = "2027";
-    copia.codigo = String(this.siguienteCodigo("2027"));
-    copia.estado = "Activo";
-    copia.desde = "";
-    copia.hasta = "";
-    copia.reporte = "";
-    // RN-GEN-006: un padre histórico no puede apuntar al registro nuevo de
-    // otro año. La regla se conserva, pero queda pendiente de una selección
-    // válida para el año destino antes de grabarse.
-    copia.reglas = copia.reglas.map((regla) => ({ ...regla, archivoPadre: '' }));
-    // RN-FIR: una copia no hereda documentos ya firmados.
+
+    // RN-GEN-008: la configuración sustituye el detalle, pero el identificador
+    // del registro en curso no se reemplaza por el del origen.
+    copia.id = destino.id;
+    copia.anio = destino.anio;
+    copia.codigo = destino.codigo;
+    // RN-GEN-017: la vigencia de una alta no se hereda de la configuración origen.
+    copia.estado = this.esNuevo() ? "Activo" : destino.estado;
+    copia.desde = this.esNuevo() ? "" : destino.desde;
+    copia.hasta = this.esNuevo() ? "" : destino.hasta;
+    copia.reglas = copia.reglas.map((regla) => ({
+      ...regla,
+      archivoPadre: this.archivoPadreEquivalente(regla.archivoPadre ?? '', destino),
+    }));
+    // RN-GEN-008: una copia nunca hereda documentos ya firmados.
     copia.firmantes = copia.firmantes.map((firmante, indice) => ({
       ...this.normalizarFirmante(firmante, indice),
       documentoFirmado: false,
     }));
+
     this.borrador.set(copia);
+    this.modoAlta.set('copia');
     this.reiniciarEdicionFirmantes();
     this.erroresReferencias.set({});
     this.archivoPlantilla.set(null);
     this.cargaPlantillaAbierta.set(false);
-    this.tipoAsignacion.set(origen.tipoAsignacion ?? "");
-    this.prefijo.set(origen.prefijo ?? "");
-    this.documentoReporte.set("");
-    this.orden.set(origen.orden ?? String(this.siguienteOrden()));
-    this.pestana.set("atributos");
+    this.tipoAsignacion.set(copia.tipoAsignacion ?? '');
+    this.prefijo.set(copia.prefijo ?? '');
+    this.documentoReporte.set(copia.reporte ?? '');
+    // RN-GEN-011: el Orden pertenece al año destino y no se hereda del origen.
+    this.orden.set(ordenDestino);
+    this.pestana.set('atributos');
     this.seleccionandoModo.set(false);
     this.editando.set(true);
     this.capturarEstadoInicialFormulario();
+  }
+  private archivoPadreEquivalente(
+    archivoPadreOrigen: string,
+    destino: Archivo,
+  ): string {
+    const padreOrigen = this.archivos().find((archivo) => archivo.id === Number(archivoPadreOrigen));
+    if (!padreOrigen) return '';
+
+    const candidatos = this.archivos().filter(
+      (archivo) =>
+        archivo.anio === destino.anio &&
+        archivo.id !== destino.id &&
+        archivo.tipo === padreOrigen.tipo,
+    );
+
+    // APM de Gastos y Pie de Página son únicos. Para Anexos, varios candidatos
+    // harían ambigua la equivalencia y se conserva vacío para selección manual.
+    return candidatos.length === 1 ? String(candidatos[0].id) : '';
   }
   siguienteOrden() {
     const ordenesActivos = this.archivos()
@@ -2167,6 +1883,7 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
   puedeGrabar() {
     const b = this.borrador();
     return Boolean(
+      b.anio &&
       b.codigo &&
       b.nombre &&
       b.tipo &&
@@ -2184,7 +1901,14 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
   }
   errorCampo(campo: string) {
     return this.camposConError().includes(campo)
-      ? "CO-02: Este campo es obligatorio."
+      ? "Este campo es obligatorio."
+      : "";
+  }
+  errorPrefijo() {
+    if (!this.camposConError().includes("prefijo")) return "";
+    if (!this.prefijo().trim()) return "Este campo es obligatorio.";
+    return this.prefijoDuplicado(this.borrador())
+      ? "El prefijo ya existe para el año seleccionado."
       : "";
   }
   limpiarErrorCampo(campo: string) {
@@ -2195,6 +1919,8 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
   camposObligatoriosInvalidos() {
     const b = this.borrador();
     const campos: string[] = [];
+    if (!b.anio.trim()) campos.push("anio");
+    if (!b.codigo.trim()) campos.push("codigo");
     if (!b.nombre.trim()) campos.push("nombre");
     if (!b.tipo) campos.push("tipo");
     if (this.tipoAsignacionHabilitado() && !this.tipoAsignacion()) {
@@ -2210,37 +1936,42 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
     if (obligatorios.length) {
       this.camposConError.set(obligatorios);
       this.alertaFormulario.set(
-        "CO-01: Complete los campos obligatorios para grabar el archivo.",
+        "Complete los campos obligatorios para grabar la estructura.",
       );
       return false;
     }
     const b = this.borrador();
+    if (this.inactivacionPendiente() && this.archivoEsPadreDeReglaActiva(b)) {
+      this.restaurarVigenciaOriginal();
+      this.alertaVigencia.set(true);
+      return false;
+    }
     if (this.codigoDuplicado(b)) {
       this.alertaFormulario.set(
-        `AE-02: Ya existe un archivo con el código ${b.codigo} para el año ${b.anio}.`,
+        `Ya existe una estructura con el código ${b.codigo} para el año ${b.anio}.`,
       );
       return false;
     }
     if (this.ordenDuplicado(b)) {
       this.camposConError.set(["orden"]);
       this.alertaFormulario.set(
-        `AE-03: Ya existe un anexo con el orden ${this.orden()} para el año ${b.anio}.`,
+        `Ya existe un anexo con el orden ${this.orden()} para el año ${b.anio}.`,
       );
       return false;
     }
     if (this.prefijoDuplicado(b)) {
       this.camposConError.set(["prefijo"]);
       this.alertaFormulario.set(
-        `AE-04: Ya existe un archivo con el prefijo ${this.prefijo()} para el año ${b.anio}.`,
+        `Ya existe una estructura con el prefijo ${this.prefijo()} para el año ${b.anio}.`,
       );
       return false;
     }
     if (this.referenciaFilaAbierta()) {
-      this.alertaFormulario.set("Finalice o cancele la edición de la referencia cruzada antes de grabar el archivo.");
+      this.alertaFormulario.set("Finalice o cancele la edición de la referencia cruzada antes de grabar la estructura.");
       return false;
     }
     if (this.firmanteFilaAbierta()) {
-      this.alertaFormulario.set("Finalice o cancele la edición del firmante antes de grabar el archivo.");
+      this.alertaFormulario.set("Finalice o cancele la edición del firmante antes de grabar la estructura.");
       return false;
     }
     if (this.referenciasConCatalogoRelacionalDuplicado()) {
@@ -2248,16 +1979,15 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
       return false;
     }
     if (this.panelAtributoConCambiosPendientes()) {
-      this.alertaFormulario.set("Finalice o cancele la edición del atributo antes de grabar el archivo.");
+      this.alertaFormulario.set("Finalice o cancele la edición del atributo antes de grabar la estructura.");
       return false;
     }
     if (this.panelReglaConCambiosPendientes()) {
-      this.alertaFormulario.set("Finalice o cancele la edición de la regla sumarizada antes de grabar el archivo.");
+      this.alertaFormulario.set("Finalice o cancele la edición de la regla sumarizada antes de grabar la estructura.");
       return false;
     }
     if (this.reglasConAtributosComunesInvalidos()) {
-      // El proyecto no contiene un mensaje institucional específico para RN-SUM-008.
-      this.alertaFormulario.set('RN-SUM-008');
+      this.alertaFormulario.set("Existen reglas sumarizadas con atributos comunes incompatibles.");
       return false;
     }
     if (!this.configuracionFirmantesValida()) {
@@ -2266,7 +1996,7 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
     }
     if (this.duplicadoTipoActivo(b)) {
       this.alertaFormulario.set(
-        `AE-01: Ya existe un archivo activo de tipo ${b.tipo} para el año ${b.anio}.`,
+        `Ya existe una estructura activa de tipo ${b.tipo} para el año ${b.anio}.`,
       );
       return false;
     }
@@ -2279,10 +2009,11 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
     this.reemplazoConfirmado.set(false);
     this.archivoPlantilla.set(null);
     this.cargaPlantillaAbierta.set(false);
+    this.alertaVigencia.set(false);
     this.borrador.set({
       id: Date.now(),
-      anio: "2027",
-      codigo: String(this.siguienteCodigo("2027")),
+      anio: this.anioPropuesto(),
+      codigo: String(this.siguienteCodigo(this.anioPropuesto())),
       nombre: "",
       tipo: "",
       plantilla: "",
@@ -2294,9 +2025,15 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
       referencias: [],
     // El escenario inicial 2027 no precarga firmantes: se agregan desde la grilla.
     firmantes: [],
+      modificablePorPliego: false,
     });
     this.reiniciarEdicionFirmantes();
     this.erroresReferencias.set({});
+    this.codigoModificadoManualmente.set(false);
+    this.confirmarCopiaConfiguracion.set(false);
+    this.panelOrigen.set(false);
+    this.origenSeleccionado.set(null);
+    this.paginaOrigen.set(1);
     this.orden.set("");
     this.tipoAsignacion.set("");
     this.prefijo.set("");
@@ -2311,7 +2048,13 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
     this.reemplazoConfirmado.set(false);
     this.borrador.set(structuredClone(a));
     this.reiniciarEdicionFirmantes();
+    this.alertaVigencia.set(false);
     this.erroresReferencias.set({});
+    this.codigoModificadoManualmente.set(false);
+    this.confirmarCopiaConfiguracion.set(false);
+    this.panelOrigen.set(false);
+    this.origenSeleccionado.set(null);
+    this.paginaOrigen.set(1);
     this.tipoAsignacion.set(a.tipoAsignacion ?? "");
     this.prefijo.set(a.prefijo ?? "");
     this.orden.set(a.orden ?? "");
@@ -2332,18 +2075,21 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
     this.salirFormulario();
   }
   private salirFormulario() {
+    this.restaurarDesplazamientoPrincipal();
     this.confirmarGuardar.set(false);
     this.reiniciarEdicionFirmantes();
     this.referenciaEsNueva.set(false);
     this.borradoresReferencias.set({});
     this.erroresReferencias.set({});
+    this.confirmarCopiaConfiguracion.set(false);
+    this.panelOrigen.set(false);
+    this.origenSeleccionado.set(null);
     this.cerrarAtributo();
     this.cerrarRegla();
     this.editando.set(false);
-    const volverAModalidad = this.esNuevo() && this.modoAlta() === 'copia';
     this.esNuevo.set(false);
-    this.seleccionandoModo.set(volverAModalidad);
-    void this.router.navigateByUrl(volverAModalidad ? "/procesos/catalogo-archivos-apm/nuevo" : "/procesos/catalogo-archivos-apm");
+    this.seleccionandoModo.set(false);
+    void this.router.navigateByUrl("/procesos/configuracion-estructuras-apm");
   }
   private capturarEstadoInicialFormulario(): void {
     this.codigoMaximoReglaHistorico = Math.max(0, ...this.reglasVista().map((regla) => regla.codigo ?? 0));
@@ -2388,35 +2134,66 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
     this.borrador.update((a) => ({ ...a, [key]: value }) as Archivo);
     this.limpiarErrorCampo(key);
   }
+  cambiarAnio(value: string): void {
+    if (!this.esNuevo()) return;
+    this.actualizar("anio", value);
+    if (!this.codigoModificadoManualmente()) {
+      this.actualizar("codigo", String(this.siguienteCodigo(value)));
+    }
+  }
+  cambiarCodigo(value: string): void {
+    if (!this.esNuevo()) return;
+    this.codigoModificadoManualmente.set(true);
+    this.actualizar("codigo", value);
+  }
+  actualizarModificablePorPliego(value: boolean): void {
+    if (this.archivoEnConsulta()) return;
+    this.borrador.update((archivo) => ({ ...archivo, modificablePorPliego: value }));
+  }
   solicitarCambioEstado(estado: Estado): void {
+    // RN-GEN-017: el estado inicial de un alta siempre es Activo y no es editable.
+    if (this.esNuevo()) return;
+
     if (estado !== "Inactivo") {
+      this.alertaVigencia.set(false);
       this.actualizar("estado", estado);
       return;
     }
 
     if (this.borrador().estado === "Inactivo") return;
     if (this.archivoEsPadreDeReglaActiva(this.borrador())) {
-      this.alertaFormulario.set(
-        "AE-12: No es posible inactivar el archivo porque es Archivo Padre de una regla sumarizada activa.",
-      );
+      this.alertaFormulario.set("");
+      this.alertaVigencia.set(true);
+      this.restaurarVigenciaOriginal();
       return;
     }
 
     this.alertaFormulario.set("");
+    this.alertaVigencia.set(false);
     this.confirmarInactivacion.set(true);
   }
   confirmarInactivacionArchivo(): void {
     this.confirmarInactivacion.set(false);
+    this.alertaVigencia.set(false);
     this.actualizar("estado", "Inactivo");
   }
   cancelarInactivacion(): void {
     this.confirmarInactivacion.set(false);
+    // RN-GEN-027: cancelar no modifica el estado ni la vigencia vigente.
+    this.restaurarVigenciaOriginal();
   }
   cambiarTipo(tipo: string) {
+    const tipoAnterior = this.borrador().tipo;
+    const cambioTipo = tipo !== tipoAnterior;
     this.actualizar("tipo", tipo);
     this.tipoAsignacion.set(tipo === "1 - APM de Gastos" ? "Techo" : "");
     this.prefijo.set("");
     this.orden.set(tipo === "2 - Anexo" ? String(this.siguienteOrden()) : "");
+    if (cambioTipo) {
+      this.modoAlta.set('nuevo');
+      this.origenSeleccionado.set(null);
+      this.paginaOrigen.set(1);
+    }
     this.limpiarErrorCampo("tipoAsignacion");
     this.limpiarErrorCampo("prefijo");
     this.limpiarErrorCampo("orden");
@@ -2434,7 +2211,7 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
     this.limpiarErrorCampo("prefijo");
   }
   adjuntarPlantilla() {
-    if (!this.tipoSeleccionado() || this.borrador().plantilla) return;
+    if (!this.tipoSeleccionado()) return;
     this.cargaPlantillaAbierta.set(true);
   }
   cancelarCargaPlantilla() {
@@ -2450,7 +2227,7 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
     this.solicitarCambioPlantilla("");
   }
   adjuntarReporte() {
-    if (!this.tipoSeleccionado() || this.documentoReporte()) return;
+    if (!this.tipoSeleccionado()) return;
     this.cargaReporteAbierta.set(true);
   }
   cancelarCargaReporte() {
@@ -2580,6 +2357,10 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
 
   etiquetaDerivadoPor(valor: string): string {
     return this.derivados.find((opcion) => opcion.value === valor)?.label ?? valor;
+  }
+
+  etiquetaCatalogoRelacional(valor: string): string {
+    return this.catalogosRelacionales.find((opcion) => opcion.value === valor)?.label ?? valor;
   }
 
   seleccionarColumnas(valor: string[]) {
@@ -2820,12 +2601,12 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
     const sinAtributos = !this.opcionesAtributosComunesRegla().length;
     const sinMontos = !this.opcionesMontosARevisarRegla().length;
     if (sinAtributos && !sinMontos) {
-      return 'El archivo padre seleccionado no tiene atributos comunes compatibles con el archivo actual. Seleccione otro archivo padre para continuar con el registro de la regla sumarizada.';
+      return 'El Archivo padre seleccionado no tiene atributos comunes compatibles con la estructura actual. Seleccione otro Archivo padre para continuar con el registro de la regla sumarizada.';
     }
     if (!sinAtributos && sinMontos) {
-      return 'El archivo padre seleccionado no tiene montos compatibles con el archivo actual. Seleccione otro archivo padre para continuar con el registro de la regla sumarizada.';
+      return 'El Archivo padre seleccionado no tiene montos compatibles con la estructura actual. Seleccione otro Archivo padre para continuar con el registro de la regla sumarizada.';
     }
-    return 'El archivo padre seleccionado no tiene atributos comunes ni montos compatibles con el archivo actual. Seleccione otro archivo padre para continuar con el registro de la regla sumarizada.';
+    return 'El Archivo padre seleccionado no tiene atributos comunes ni montos compatibles con la estructura actual. Seleccione otro Archivo padre para continuar con el registro de la regla sumarizada.';
   }
   private hayOpcionesCompatiblesRegla(regla = this.reglaBorrador()): boolean {
     return this.opcionesAtributosComunesRegla(regla).length > 0 || this.opcionesMontosARevisarRegla(regla).length > 0;
@@ -3342,6 +3123,7 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
     const esRegistroNuevo = this.esNuevo();
     const esCopia = esRegistroNuevo && this.modoAlta() === "copia";
     const b = structuredClone(this.borrador());
+    if (esRegistroNuevo) b.creadoEn = Date.now();
     b.tipoAsignacion = this.tipoAsignacion();
     b.prefijo = this.prefijo();
     b.orden = this.esAnexo() ? this.orden() : "";
@@ -3354,14 +3136,15 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
     this.archivos.update((xs) =>
       this.esNuevo() ? [...xs, b] : xs.map((x) => (x.id === b.id ? b : x)),
     );
+    this.ajustarFiltrosTrasGrabacion(esRegistroNuevo);
     this.confirmarGuardar.set(false);
     this.editando.set(false);
     this.seleccionandoModo.set(false);
     const mensajeExito = esRegistroNuevo
-      ? esCopia ? "Configuración copiada con éxito" : "Registro agregado con éxito"
-      : "Registro actualizado con éxito";
+      ? esCopia ? "Configuración copiada con éxito" : "Estructura agregada con éxito"
+      : "Estructura actualizada con éxito";
     this.snackbarCatalogo.prepareForTray(mensajeExito);
-    void this.router.navigateByUrl("/procesos/catalogo-archivos-apm").then(() => {
+    void this.router.navigateByUrl("/procesos/configuracion-estructuras-apm").then(() => {
       const mensajePendiente = this.snackbarCatalogo.consumeForTray();
       if (mensajePendiente) this.mostrarSnackbarExito(mensajePendiente);
     });
@@ -3369,6 +3152,8 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
   /** RN-GEN-022: las fechas de vigencia se sellan solo después de validar y confirmar el guardado. */
   private actualizarFechasAlGrabar(archivo: Archivo): void {
     if (this.esNuevo()) {
+      // RN-GEN-017: una estructura nueva se registra activa, aun cuando provenga de una copia.
+      archivo.estado = "Activo";
       archivo.desde = this.fechaActualSistema();
       archivo.hasta = "";
       return;
@@ -3397,6 +3182,9 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
   }
   private fechaHastaEstaVacia(fecha: string): boolean {
     return !fecha || fecha === "-";
+  }
+  private anioPropuesto(fecha = new Date()): string {
+    return String(fecha.getFullYear() + 1);
   }
   private fechaActualSistema(fecha = new Date()): string {
     const dia = String(fecha.getDate()).padStart(2, "0");
@@ -3451,6 +3239,36 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
         ),
     );
   }
+  private restaurarVigenciaOriginal(): void {
+    const original = this.archivos().find((archivo) => archivo.id === this.borrador().id);
+    if (!original) return;
+    this.borrador.update((archivo) => ({
+      ...archivo,
+      estado: original.estado,
+      desde: original.desde,
+      hasta: original.hasta,
+    }));
+    this.estadoRadio?.writeValue(original.estado);
+  }
+  /** Conserva los filtros elegidos por el usuario después de grabar. */
+  private ajustarFiltrosTrasGrabacion(esRegistroNuevo: boolean): void {
+    if (esRegistroNuevo) {
+      // El nuevo registro es el más reciente; la primera página lo muestra si
+      // cumple los filtros que el usuario decidió conservar.
+      this.paginaBandeja.set(1);
+      return;
+    }
+    this.asegurarPaginaBandejaValida();
+  }
+  private asegurarPaginaBandejaValida(): void {
+    this.paginaBandeja.update((pagina) => Math.min(Math.max(1, pagina), this.totalPaginasBandeja()));
+  }
+  /** RN-GEN-001: los registros más recientes se muestran primero. */
+  private ordenCreacionDescendente(primero: Archivo, segundo: Archivo): number {
+    const fechaPrimero = primero.creadoEn ?? primero.id;
+    const fechaSegundo = segundo.creadoEn ?? segundo.id;
+    return fechaSegundo - fechaPrimero || Number(segundo.id) - Number(primero.id);
+  }
   limpiarFiltros() {
     this.anioFiltro.set("");
     this.codigoFiltro.set("");
@@ -3460,6 +3278,7 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
     this.estadoFiltro.set("");
     this.desdeFiltro.set("");
     this.hastaFiltro.set("");
+    this.paginaBandeja.set(1);
     this.filtros.set(false);
   }
   abrirFiltros(): void {
@@ -3479,7 +3298,37 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
     this.estadoFiltro.set(filtros.estado);
     this.desdeFiltro.set(filtros.desde.trim());
     this.hastaFiltro.set(filtros.hasta.trim());
+    this.paginaBandeja.set(1);
     this.filtros.set(false);
+  }
+  cambiarBusqueda(valor: string): void {
+    this.busqueda.set(valor);
+    this.paginaBandeja.set(1);
+  }
+  paginaAnteriorBandeja(): void {
+    this.paginaBandeja.update((pagina) => Math.max(1, pagina - 1));
+  }
+  paginaSiguienteBandeja(): void {
+    this.paginaBandeja.update((pagina) => Math.min(this.totalPaginasBandeja(), pagina + 1));
+  }
+  cambiarFilasPorPaginaBandeja(filas: number): void {
+    this.filasPorPaginaBandeja.set(filas);
+    this.paginaBandeja.set(1);
+  }
+  cerrarAlertaFormulario(): void {
+    this.alertaFormulario.set('');
+    this.camposConError.set([]);
+    const elementoActivo = document.activeElement;
+    if (elementoActivo instanceof HTMLElement && elementoActivo.closest('siaf-alert')) {
+      elementoActivo.blur();
+    }
+  }
+  cerrarAlertaVigencia(): void {
+    this.alertaVigencia.set(false);
+    const elementoActivo = document.activeElement;
+    if (elementoActivo instanceof HTMLElement && elementoActivo.closest('siaf-alert')) {
+      elementoActivo.blur();
+    }
   }
   cancelarFiltros(): void { this.filtros.set(false); }
   hayFiltrosActivos(): boolean {
@@ -3554,7 +3403,7 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
   columnaBandejaVisible(columna: string): boolean { return this.columnasGeneralesVisibles().has(columna); }
   anchoBandeja(): number {
     const anchos: Record<string, number> = {
-      anio: 85, codigo: 85, nombre: 380, prefijo: 90, tipo: 170,
+      anio: 85, codigo: 85, nombre: 500, tipo: 170,
       tipoControl: 160, plantilla: 200, reporte: 200, estado: 130, desde: 125, hasta: 125,
     };
     return (this.haySeccionesVisibles() ? 40 : 0) + [...this.columnasGeneralesVisibles()]
@@ -3564,7 +3413,7 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
   seccionVisible(seccion: SeccionDetalleArchivo): boolean { return this.seccionesVisibles().has(seccion); }
   haySeccionesVisibles(): boolean { return this.seccionesVisibles().size > 0; }
   reiniciarDemo(): void {
-    this.estadoCatalogo.restablecer(structuredClone(BASE).map(limpiarFirmantesMockIniciales));
+    this.estadoCatalogo.restablecer(materializarDatosBase());
     this.archivosExpandidos.set(new Set());
     this.seccionesExpandidas.set(new Set());
     this.columnasGeneralesVisibles.set(new Set(this.columnasGenerales.map((columna) => columna.key)));
@@ -3573,7 +3422,7 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
     this.borradorSeccionesVisibles.set(new Set());
     this.camposInternosVisibles.set(new Set());
     this.borradorCamposInternosVisibles.set(new Set());
-    this.anioFiltro.set('2027');
+    this.anioFiltro.set(this.anioPropuesto());
     this.codigoFiltro.set('');
     this.nombreFiltro.set('');
     this.tipoFiltro.set('');
@@ -3626,5 +3475,6 @@ export class CatalogoArchivosApmComponent implements AfterViewInit, OnDestroy {
     else if (filtro === 'estado') this.estadoFiltro.set('');
     else if (filtro === 'desde') this.desdeFiltro.set('');
     else this.hastaFiltro.set('');
+    this.paginaBandeja.set(1);
   }
 }

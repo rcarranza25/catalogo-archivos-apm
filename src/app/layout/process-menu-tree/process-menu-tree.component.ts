@@ -137,7 +137,8 @@ export { DEFAULT_PROCESS_TREE, findProcessPathById } from '../../shared/utils/pr
 
               <span
                 class="min-w-0 flex-1 text-sm leading-normal"
-                [class.font-normal]="true"
+                [class.font-bold]="isNodeHighlighted(node, level)"
+                [class.font-normal]="!isNodeHighlighted(node, level)"
                 [class.tracking-[0.0249px]]="true"
                 [class.text-[var(--sys-color-text-neutral-activated)]]="isNodeHighlighted(node, level)"
                 [class.text-[var(--sys-color-text-neutral-medium)]]="!isNodeHighlighted(node, level)"

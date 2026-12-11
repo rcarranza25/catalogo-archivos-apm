@@ -1,6 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 
-import type { Archivo } from './catalogo-archivos-apm.component';
+import type { Archivo } from './data/apm-data.types';
 
 /**
  * Estado efímero del Catálogo APM. Permanece durante la sesión de la aplicación

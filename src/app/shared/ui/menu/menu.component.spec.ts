@@ -83,7 +83,7 @@ describe('MenuComponent', () => {
     expect(opciones()[0].getAttribute('aria-checked')).toBe('false');
     const radio = opciones()[1].querySelector<HTMLInputElement>('input[type="radio"]')!;
     expect(radio.checked).toBeTrue();
-    expect(radio.classList).toContain('accent-brand-primary');
+    expect(radio.classList).toContain('accent-[var(--sys-color-icon-states-active)]');
     expect(radio.getAttribute('tabindex')).toBe('-1');
   });
 

@@ -211,7 +211,7 @@ export type SelectionMode = 'single' | 'multiple';
                       <td class="px-siaf-sm" (click)="$event.stopPropagation()">
                         @if (mode === 'single') {
                           <input
-                            class="size-4 accent-brand-primary disabled:cursor-not-allowed"
+                            class="size-5 accent-[var(--sys-color-icon-states-active)] disabled:cursor-not-allowed"
                             type="radio"
                             name="selection-side-nav-radio"
                             [checked]="isSelected(rowId(row))"
@@ -221,7 +221,7 @@ export type SelectionMode = 'single' | 'multiple';
                           />
                         } @else {
                           <input
-                            class="size-4 accent-brand-primary disabled:cursor-not-allowed"
+                            class="size-5 accent-[var(--sys-color-icon-states-active)] disabled:cursor-not-allowed"
                             type="checkbox"
                             [checked]="isSelected(rowId(row))"
                             [disabled]="isDisabled(rowId(row))"

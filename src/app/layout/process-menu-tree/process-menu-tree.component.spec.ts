@@ -13,43 +13,58 @@ describe('ProcessMenuTreeComponent', () => {
     fixture.detectChanges();
   });
 
-  it('muestra los antecesores al buscar Catálogo de archivos de la APM', () => {
+  it('muestra los antecesores al buscar la configuración de estructuras', () => {
     const component = fixture.componentInstance;
-    component.onQuery('Catálogo de archivos de la APM');
+    component.onQuery('Configuración de Estructuras de la APM - Configuración');
 
-    const clasificadores = component.filteredNodes[0];
-    const catalogos = clasificadores.children![0];
-    const archivos = catalogos.children![0];
+    const procesos = component.filteredNodes[0];
+    const programacion = procesos.children![0];
+    const pmp = programacion.children![0];
+    const configuracion = pmp.children![0];
 
-    expect(clasificadores.label).toBe('Clasificadores y catálogos');
-    expect(catalogos.label).toBe('Catálogos');
-    expect(archivos.label).toBe('Catálogo de archivos de la APM');
+    expect(procesos.label).toBe('Procesos presupuesto');
+    expect(programacion.label).toBe('Programación Multianual, Formulación y Aprobación Presupuestaria');
+    expect(pmp.label).toBe('Programación Multianual Presupuestaria - PMP');
+    expect(configuracion.label).toBe('Configuración de Estructuras de la APM - Configuración');
   });
 
-  it('inicia con Clasificadores y catálogos abierto y los siguientes grupos contraídos', () => {
+  it('mantiene los niveles del proceso contraídos inicialmente', () => {
     const component = fixture.componentInstance;
-    const clasificadores = CATALOG_PROCESS_MENU_TREE[1];
-    const catalogos = clasificadores.children![1];
-    const archivos = catalogos.children![0];
+    const procesos = CATALOG_PROCESS_MENU_TREE[0];
+    const programacion = procesos.children![0];
+    const pmp = programacion.children![0];
 
-    expect(component.isExpanded(clasificadores)).toBeTrue();
-    expect(component.isExpanded(catalogos)).toBeFalse();
-    expect(component.isExpanded(archivos)).toBeFalse();
+    expect(component.isExpanded(procesos)).toBeFalse();
+    expect(component.isExpanded(programacion)).toBeFalse();
+    expect(component.isExpanded(pmp)).toBeFalse();
   });
 
-  it('muestra únicamente Archivos APM dentro de Catálogos', () => {
-    const catalogos = CATALOG_PROCESS_MENU_TREE[1].children![1];
+  it('muestra los tres procedimientos de estructuras al mismo nivel', () => {
+    const pmp = CATALOG_PROCESS_MENU_TREE[0].children![0].children![0];
 
-    expect(catalogos.children!.map(node => node.label)).toEqual(['Catálogo de archivos de la APM']);
+    expect(pmp.children!.map(node => node.label)).toEqual([
+      'Configuración de Estructuras de la APM - Configuración',
+      'Configuración de Estructuras de la APM - Documentos y Registros',
+      'Configuración de Estructuras de la APM - Consultas y Reportes',
+    ]);
   });
 
-  it('emite la ruta del catálogo al seleccionar Archivos de la APM', () => {
+  it('emite la nueva ruta al seleccionar Configuración', () => {
     const component = fixture.componentInstance;
     const selected: string[] = [];
     component.nodeSelected.subscribe(node => selected.push(node.moduleRoute ?? ''));
-    const [archivos] = CATALOG_PROCESS_MENU_TREE[1].children![1].children!;
-    component.activate(archivos);
+    const [configuracion] = CATALOG_PROCESS_MENU_TREE[0].children![0].children![0].children!;
+    component.activate(configuracion);
 
-    expect(selected).toEqual(['/procesos/catalogo-archivos-apm']);
+    expect(selected).toEqual(['/procesos/configuracion-estructuras-apm']);
+  });
+
+  it('mantiene los procedimientos aún no implementados sin ruta ni indicador de próximo desarrollo', () => {
+    const [, documentos, consultas] = CATALOG_PROCESS_MENU_TREE[0].children![0].children![0].children!;
+
+    expect(documentos.moduleRoute).toBeUndefined();
+    expect(documentos.comingSoon).toBeUndefined();
+    expect(consultas.moduleRoute).toBeUndefined();
+    expect(consultas.comingSoon).toBeUndefined();
   });
 });

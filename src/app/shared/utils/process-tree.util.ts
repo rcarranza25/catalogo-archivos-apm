@@ -54,8 +54,28 @@ export const DEFAULT_PROCESS_TREE: ProcessMenuNode[] = [
     children: [
       {
         id: 'programacion-presupuestaria',
-        label: 'Programación presupuestaria',
-        comingSoon: true,
+        label: 'Programación Multianual, Formulación y Aprobación Presupuestaria',
+        children: [
+          {
+            id: 'programacion-multianual-presupuestaria-pmp',
+            label: 'Programación Multianual Presupuestaria - PMP',
+            children: [
+              {
+                id: 'configuracion-estructuras-apm-configuracion',
+                label: 'Configuración de Estructuras de la APM - Configuración',
+                moduleRoute: '/procesos/configuracion-estructuras-apm',
+              },
+              {
+                id: 'configuracion-estructuras-apm-documentos-registros',
+                label: 'Configuración de Estructuras de la APM - Documentos y Registros',
+              },
+              {
+                id: 'configuracion-estructuras-apm-consultas-reportes',
+                label: 'Configuración de Estructuras de la APM - Consultas y Reportes',
+              },
+            ],
+          },
+        ],
       },
       {
         id: 'registro-cuentas-bancarias',
@@ -118,14 +138,6 @@ export const DEFAULT_PROCESS_TREE: ProcessMenuNode[] = [
               { id: 'catalogo-modificacion-apm-documentos', label: 'Documentos y registros de modificación', comingSoon: true },
             ],
           },
-          {
-            id: 'catalogo-archivos-apm',
-            label: 'Catálogo de archivos de la APM',
-            comingSoon: true,
-            children: [
-              { id: 'catalogo-archivos-apm-documentos', label: 'Documentos y registros de archivos', comingSoon: true },
-            ],
-          },
         ],
       },
     ],
@@ -149,26 +161,38 @@ export const CATALOG_PROCESS_MENU_TREE: ProcessMenuNode[] = [
   {
     id: 'procesos-presupuesto-catalogo',
     label: 'Procesos presupuesto',
-    children: [],
-  },
-  {
-    id: 'clasificadores-catalogos-catalogo',
-    label: 'Clasificadores y catálogos',
-    expanded: true,
     children: [
-      { id: 'clasificadores-catalogo', label: 'Clasificadores', children: [] },
       {
-        id: 'catalogos-catalogo',
-        label: 'Catálogos',
+        id: 'programacion-multianual-formulacion-aprobacion-catalogo',
+        label: 'Programación Multianual, Formulación y Aprobación Presupuestaria',
         children: [
           {
-            id: 'catalogo-archivos-apm',
-            label: 'Catálogo de archivos de la APM',
-            moduleRoute: '/procesos/catalogo-archivos-apm',
+            id: 'programacion-multianual-presupuestaria-pmp-catalogo',
+            label: 'Programación Multianual Presupuestaria - PMP',
+            children: [
+              {
+                id: 'configuracion-estructuras-apm-configuracion-catalogo',
+                label: 'Configuración de Estructuras de la APM - Configuración',
+                moduleRoute: '/procesos/configuracion-estructuras-apm',
+              },
+              {
+                id: 'configuracion-estructuras-apm-documentos-registros-catalogo',
+                label: 'Configuración de Estructuras de la APM - Documentos y Registros',
+              },
+              {
+                id: 'configuracion-estructuras-apm-consultas-reportes-catalogo',
+                label: 'Configuración de Estructuras de la APM - Consultas y Reportes',
+              },
+            ],
           },
         ],
       },
     ],
+  },
+  {
+    id: 'clasificadores-catalogos-catalogo',
+    label: 'Clasificadores y catálogos',
+    children: [],
   },
   {
     id: 'consultas-reportes-catalogo',

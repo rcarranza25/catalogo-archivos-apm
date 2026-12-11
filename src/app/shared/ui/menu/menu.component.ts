@@ -135,7 +135,7 @@ export type MenuDensity = 'standard' | 'compact';
               }
             }
             @case ('radio') {
-              <input class="pointer-events-none size-4 shrink-0 accent-brand-primary" type="radio" tabindex="-1" aria-hidden="true" [checked]="estaMarcado(item)" [disabled]="!!item.disabled" />
+              <input class="pointer-events-none size-5 shrink-0 accent-[var(--sys-color-icon-states-active)]" type="radio" tabindex="-1" aria-hidden="true" [checked]="estaMarcado(item)" [disabled]="!!item.disabled" />
             }
             @case ('checkbox') {
               <input class="pointer-events-none shrink-0" type="checkbox" tabindex="-1" aria-hidden="true" [checked]="estaMarcado(item)" [disabled]="!!item.disabled" />

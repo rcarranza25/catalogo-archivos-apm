@@ -33,7 +33,7 @@ npm start -- --port 4300
 El servidor de desarrollo queda disponible en:
 
 - Login: `http://127.0.0.1:4300/login`
-- Catálogo: `http://127.0.0.1:4300/procesos/catalogo-archivos-apm`
+- Configurador de estructuras: `http://127.0.0.1:4300/procesos/configuracion-estructuras-apm`
 
 Si el puerto 4300 está ocupado, use otro puerto disponible e incorpórelo a ambas URLs.
 

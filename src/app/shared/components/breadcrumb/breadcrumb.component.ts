@@ -65,18 +65,20 @@ let siguienteId = 0;
   template: `
     <nav class="flex h-10 w-full min-w-0 items-center bg-surface px-siaf-md py-siaf-xxs" aria-label="Ruta de navegación">
       <ol class="flex w-full min-w-0 items-center gap-siaf-xxs overflow-visible text-xs leading-none">
-        <li class="flex shrink-0 items-center gap-siaf-xxs">
-          <a
-            class="inline-flex size-8 items-center justify-center rounded-siaf-md text-text transition hover:bg-surface-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sys-color-border-states-focus)]"
-            [routerLink]="resolvedHomeHref"
-            aria-label="Inicio"
-          >
-            <siaf-icon name="home" [size]="20" />
-          </a>
-          @if (displayItems.length > 0) {
-            <siaf-icon class="text-text-muted" name="keyboard_arrow_right" [size]="12" />
-          }
-        </li>
+        @if (showHome) {
+          <li class="flex shrink-0 items-center gap-siaf-xxs">
+            <a
+              class="inline-flex size-8 items-center justify-center rounded-siaf-md text-text transition hover:bg-surface-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sys-color-border-states-focus)]"
+              [routerLink]="resolvedHomeHref"
+              aria-label="Inicio"
+            >
+              <siaf-icon name="home" [size]="20" />
+            </a>
+            @if (displayItems.length > 0) {
+              <siaf-icon class="text-text-muted" name="keyboard_arrow_right" [size]="12" />
+            }
+          </li>
+        }
 
         @if (hasMobileCollapsedItems) {
           <li class="relative flex shrink-0 items-center gap-siaf-xxs md:hidden">
@@ -165,19 +167,17 @@ let siguienteId = 0;
         @for (item of mobileVisibleItems; track item.label; let last = $last) {
           <li class="flex min-w-0 flex-1 items-center gap-siaf-xxs md:hidden">
             @if (item.href && !last) {
-              <a class="min-w-0 flex-1 truncate font-medium text-text hover:underline" siafTooltip [routerLink]="item.href">
-                {{ item.label }}
-              </a>
+              @if (showVisibleItemTooltips) {
+                <a class="min-w-0 flex-1 truncate font-medium text-text hover:underline" siafTooltip [routerLink]="item.href">{{ item.label }}</a>
+              } @else {
+                <a class="min-w-0 flex-1 truncate font-medium text-text hover:underline" [routerLink]="item.href">{{ item.label }}</a>
+              }
             } @else {
-              <span
-                class="min-w-0 flex-1 truncate" siafTooltip
-                [class.font-medium]="!last"
-                [class.font-normal]="last"
-                [class.text-text]="!last"
-                [class.text-text-muted]="last"
-              >
-                {{ item.label }}
-              </span>
+              @if (showVisibleItemTooltips) {
+                <span class="min-w-0 flex-1 truncate" siafTooltip [class.font-medium]="!last" [class.font-normal]="last" [class.text-text]="!last" [class.text-text-muted]="last">{{ item.label }}</span>
+              } @else {
+                <span class="min-w-0 flex-1 truncate" [class.font-medium]="!last" [class.font-normal]="last" [class.text-text]="!last" [class.text-text-muted]="last">{{ item.label }}</span>
+              }
             }
             @if (!last) {
               <siaf-icon class="text-text-muted" name="keyboard_arrow_right" [size]="12" />
@@ -188,19 +188,17 @@ let siguienteId = 0;
         @for (item of desktopVisibleItems; track item.label; let last = $last) {
           <li class="hidden min-w-0 shrink-0 items-center gap-siaf-xxs md:flex">
             @if (item.href && !last) {
-              <a class="max-w-[180px] truncate font-medium text-text hover:underline" siafTooltip [routerLink]="item.href">
-                {{ item.label }}
-              </a>
+              @if (showVisibleItemTooltips) {
+                <a class="truncate font-medium text-text hover:underline" [class.max-w-[180px]]="!desktopVisibleItemMaxWidth" [style.max-width]="desktopVisibleItemMaxWidth" siafTooltip [routerLink]="item.href">{{ item.label }}</a>
+              } @else {
+                <a class="truncate font-medium text-text hover:underline" [class.max-w-[180px]]="!desktopVisibleItemMaxWidth" [style.max-width]="desktopVisibleItemMaxWidth" [routerLink]="item.href">{{ item.label }}</a>
+              }
             } @else {
-              <span
-                class="max-w-[220px] truncate" siafTooltip
-                [class.font-medium]="!last"
-                [class.font-normal]="last"
-                [class.text-text]="!last"
-                [class.text-text-muted]="last"
-              >
-                {{ item.label }}
-              </span>
+              @if (showVisibleItemTooltips) {
+                <span class="truncate" [class.max-w-[220px]]="!desktopVisibleItemMaxWidth" [style.max-width]="desktopVisibleItemMaxWidth" siafTooltip [class.font-medium]="!last" [class.font-normal]="last" [class.text-text]="!last" [class.text-text-muted]="last">{{ item.label }}</span>
+              } @else {
+                <span class="truncate" [class.max-w-[220px]]="!desktopVisibleItemMaxWidth" [style.max-width]="desktopVisibleItemMaxWidth" [class.font-medium]="!last" [class.font-normal]="last" [class.text-text]="!last" [class.text-text-muted]="last">{{ item.label }}</span>
+              }
             }
             @if (!last) {
               <siaf-icon class="text-text-muted" name="keyboard_arrow_right" [size]="12" />
@@ -215,6 +213,12 @@ let siguienteId = 0;
 export class BreadcrumbComponent {
   @Input() items: BreadcrumbItem[] = [];
   @Input() homeHref = '#';
+  /** Oculta la casa sin perder «Inicio» dentro del menú de niveles contraídos. */
+  @Input() showHome = true;
+  /** Límite CSS opcional para las migas visibles en escritorio; sin valor conserva los límites institucionales. */
+  @Input() desktopVisibleItemMaxWidth: string | null = null;
+  /** Desactiva solo los tooltips de las migas visibles; el menú contraído los conserva. */
+  @Input() showVisibleItemTooltips = true;
 
   collapsedMenuOpen = false;
 
@@ -234,7 +238,7 @@ export class BreadcrumbComponent {
 
   get displayItems(): BreadcrumbItem[] {
     // El icono de home ya representa "Inicio"; si llega como item, se usa solo su ruta.
-    if (this.homeItem) {
+    if (this.showHome && this.homeItem) {
       return this.items.slice(1);
     }
 
