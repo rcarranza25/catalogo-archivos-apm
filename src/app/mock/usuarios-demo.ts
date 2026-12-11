@@ -3,11 +3,11 @@ import type { PerfilItem } from '../core/api/auth-api.service';
 /**
  * Usuarios de demostración del taller. Entran con su DNI y la contraseña común.
  *
- * - Ana (configurador) registra y edita Archivos de la APM.
+ * - Ana (configurador) registra y edita Estructuras de la APM.
  *
  * Son datos de ejemplo: no hay contraseñas reales ni se validan contra un servidor.
  */
-export const CONTRASENA_DEMO = 'Archivos2027';
+export const CONTRASENA_DEMO = 'Estructuras2027';
 
 export interface UsuarioDemo {
   id: string;
@@ -55,7 +55,7 @@ export const USUARIOS_DEMO: UsuarioDemo[] = [
     nombres: 'Ana',
     apellidoPaterno: 'Torres',
     apellidoMaterno: 'Díaz',
-    descripcion: 'Configurador: Registra y edita archivos de la APM',
+    descripcion: 'Configurador: Registra y edita estructuras de la APM',
     rutaInicial: '/panel',
     catalogoProcesos: 'archivos-apm',
     // Conserva el código funcional CREADOR para las reglas existentes del demo.
